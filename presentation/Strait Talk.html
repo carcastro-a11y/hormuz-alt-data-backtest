@@ -1,0 +1,1846 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<title>Strait Talk — Oil Trading Strategy</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@600;700&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<script type="application/json" id="speaker-notes">
+[
+  "Hi everyone — I'm presenting Strait Talk, a quantitative study built entirely in Python on public data. The crucial methodological detail is that the protocol was pre-registered before any out-of-sample evaluation, so I locked the hypotheses, the success criteria, and the windows before I looked at a single test number. Today I'll walk you through what we tested, what we found, and where the honest limits of the work are.",
+  "Before we dive in, here are the four findings. First, simple oil-exposure labels actually beat SPY by four-point-six percent active return at Sharpe 2.36. Second, adding maritime data on top of those labels did not help — H1 was rejected. Third, the most sophisticated version of the signal actually lost three-and-a-half percent because of a sign-inversion bug. And fourth, which is the deepest contribution, almost eighty percent of configurations that passed a logic audit still overfit the test window. The forward holdout is the only real defense.",
+  "We pre-registered three hypotheses. The null was that simple labels explain the cross-section. H1 was that adding maritime physical-flow data would meaningfully improve performance — and we set strict criteria: M4 had to beat M3 by at least 0.3 Sharpe, generalize forward, and have an information ratio above 0.5. H2 was about timing; we didn't have the data resolution to test it. Pre-registration matters because it stops you from rationalizing results after the fact.",
+  "Now the economics. The Strait of Hormuz carries about 20 percent of global oil supply every day. A closure creates an asymmetric shock — importers like Japan, which gets 85 percent of its oil from abroad and most of that through Hormuz, get squeezed; exporters like Canada and Brazil get to sell into a price spike. Because the shock is cross-sectional, you can run a dollar-neutral long-short book: long exporters, short importers, rebalanced weekly. The crisis event we modeled is Operation Epic Fury on February 28th, 2026.",
+  "Five data sources, four of them free, one was unreachable. yfinance and Stooq provide the 96 stock prices. IMF PortWatch gives us daily vessel transit counts at Hormuz from satellite data. FRED gives us Brent, WTI, and country CPI. World Bank gives us energy import dependence per country. GDELT would have given us news sentiment, but the API was unreachable during the data pull, so that signal defaulted to zero. The whole pipeline runs end-to-end in about five minutes on a laptop, and the DataBundle enforces schema before any backtest touches the numbers.",
+  "Our equity universe is 96 stocks across ten countries, each split into an oil-exposed sleeve and a non-oil-exposed sleeve. That sleeve design is intentional: it lets us ask whether oil-exposed German stocks behave differently from non-oil-exposed German stocks. That's a much cleaner test than country ETFs because it controls for country beta. Three exporters — Australia, Brazil, Canada — and seven importers, with 343 trading days from January 2025 through May 2026.",
+  "PortWatch is an underused academic resource — it's the IMF's satellite-derived vessel tracking for over 30 global chokepoints. We used chokepoint14, which is Hormuz. The core feature is the transit_gap: how far below the 365-day baseline of 65.7 transits per day are we today? When the strait is disrupted, this number rises. The challenge, which we'll come back to, is that by the time ships stop transiting, Brent crude has already moved — so the information may arrive too late to trade on.",
+  "Three more free alt data sources. GDELT in theory gives us news sentiment around Hormuz incidents and peace talks; in practice the API was unreachable during our data pull, so the incident dummy was zero throughout. That's an honest limitation. FRED is the workhorse for oil prices — Brent, WTI, and CPI series for 13 countries. The World Bank gives us energy import dependence per country, which we used to calibrate exposures rather than as a direct trading signal.",
+  "The pipeline is deliberately layered. Ingestion pulls from APIs, storage writes to CSV, cleaning validates schema and converts to USD, features build the panels, and the signal feeds the backtest. Each stage writes intermediate output to disk so you can inspect state before running the next stage. The whole thing is deterministic — same seeds, same outputs — and one command, python run_sprint.py, reproduces every result you'll see today.",
+  "This is the most underrated slide in the deck. Indian refiners like BPCL and IOC were initially labeled as oil-exposed exporters, but they're actually margin-squeeze importers — refiners get hurt when crude spikes faster than they can pass through to product. The simple model used the corrected label and was fine. The complex model used dozens of parameters all scaled by that one wrong sign, and compounded the error into a three-and-a-half-percent loss. Real-world quant systems fail this way constantly.",
+  "Twelve features, all built from the same physical thesis. Notice that two features have negative weights — protected relief and sentiment relief. Those are de-escalation signals; when naval convoys form or peace talks begin, the thesis partially reverses. Everything is normalized through a 20-day rolling z-score and then cross-sectionally, so the depletion clock in units of days doesn't dominate currency features in percent.",
+  "The depletion clock is the most sophisticated feature in the model. It models the physical chain: strait closes, ships in transit arrive over the next 7 to 30 days depending on distance, strategic reserves cover another 10 to 35 days, and only then does the real supply stress hit. India is first because it's closest with smaller buffers. Germany is last. In practice, markets priced the shock far faster than the clock predicted — which is part of why the clock didn't help.",
+  "The nested design is the methodological core. Same portfolio engine, same backtest engine, same costs — only the signal changes between M0 and M5. That means any performance difference is cleanly attributable to the signal itself, with no confounds from different rebalancing or different portfolio construction. M5 stays at default weights — we didn't optimize it — so it represents the prior version of the model fairly.",
+  "Pre-registration means writing down what you will and won't do before opening the data. The 00_protocol.md file is timestamped before the first out-of-sample number. The forward holdout — those 10 days in May — is the key innovation. It was invisible to all model selection; we only look at it at the very end to see if the winning config generalizes beyond the 44-day test window. This is what catches configurations that snipe the test window.",
+  "Realistic costs matter. We charge 15 basis points half-spread per trade, 3 basis points commission and FX, and 100 basis points annualized to borrow shorts. The 100 bps is high for liquid ETFs but realistic for individual stocks in Singapore and Korea, some of which are genuinely hard to borrow. Dollar neutrality is enforced after max-weight clipping, weights are applied with a one-day lag everywhere, and there's zero look-ahead by construction.",
+  "Here's the headline table. Look at active return — that's the column that matters because SPY itself rallied 5.3 percent in this window. M3, our winner, posted a 4.64-percent active return with information ratio 0.95. M4, which added maritime data on top of M3, was worse on every single metric — that's the H1 rejection. And M5, the full complex signal, was actively harmful at minus three-and-a-half percent and Sharpe minus 2.60. Complexity didn't just fail to help; it hurt.",
+  "Equity curves over the full period. The pre-crisis period is flat and random for all strategy models — exactly as it should be, because the thesis only applies during a crisis. After February 28, M3 and M5 diverge dramatically even though they share the same portfolio engine. The only difference between them is the signal, which is the whole point of the nested design.",
+  "Who actually won and lost? Exporters gained 13.7 percent, importers barely broke even at minus 0.8 percent — that's a 14-point spread, label-level. The right-hand chart compares oil-exposed versus non-oil-exposed within the same countries: a clean 11-point within-country spread that you cannot explain by random chance. This is the ground truth that the simple model captures.",
+  "Why did M5 fail? Two structural causes. First, Canada and Brazil have hormuz_share around 0.05 because their oil doesn't transit Hormuz. The formula gives them near-zero stress, then the exporter flip makes them negative, and the model shorts them. Suncor and CNQ ran up 21 and nearly 9 percent — the model was on the wrong side of its biggest winners. Second, Indian refiners were mislabeled as exporters and the formula compounded that error. The simple model wasn't fooled because it only uses the corrected role tag.",
+  "H1 rejection in detail. Two hypotheses for why maritime didn't help. One, information was already subsumed: Brent jumped immediately at crisis onset, faster than transit data updates, so M3's Brent momentum captured the same signal earlier. Two, wrong resolution: PortWatch gives total vessel count, but cross-sectional alpha needs sector-specific physical data — refinery utilization by route, tanker bookings by destination. This is consistent with semi-strong efficiency for a widely-watched event.",
+  "The deepest methodological finding. We ran 50 iterations of logic-guided search around M3. Logic rules — net exposure, concentration, rebalance frequency — correctly rejected pathological configs. But 79 percent of configurations that passed logic still overfit the 44-day test window. The fix is to make the objective min of test Sharpe and forward Sharpe, not test Sharpe alone. Iteration 39 had a test Sharpe of 4.51 — and a forward Sharpe of minus 3.40. That config looked like a breakthrough; it was a mirage.",
+  "Two placebo tests. The label-shuffle says the signal is real — placebo Sharpe is centered at zero, real Sharpe is 2.34 — but with only 44 days we can't hit 5-percent significance; p is 0.13. The date-shift test is the more compelling check: the strategy makes money only during the actual crisis window, and fails completely in non-crisis periods. That's exactly what a mechanism-driven strategy should show. If we were picking up a trend or factor, it would work in non-crisis windows too.",
+  "We also built an ML overlay — Ridge, ElasticNet, Gradient Boosted Regressor, Random Forest — that takes the 12 feature panels and predicts forward returns directly. We didn't include it in the final sprint comparison because the goal was to isolate what each feature adds via the nested M1-through-M5 architecture. ML over the same features is a natural follow-on: does a Ridge regression beat the handcrafted weighted sum?",
+  "Reproducibility is a first-class concern. Fully deterministic seeds, one-command reproduction, schema validation that fails loudly at ingestion, and weights.shift(1) applied universally as the look-ahead guard. Any result that can't be reproduced from a fresh git clone isn't a result — it's a rumor.",
+  "Honest limitations. We can claim that simple labels captured the bulk of the signal, that maritime data didn't add value, that the M5 failure was structural rather than random, and that logic search doesn't prevent overfitting on its own. We cannot claim that this generalizes across other geopolitical events — N equals one. We cannot claim statistical significance at 5 percent — power-limited by 44 days. And the alternative codings haven't been sensitivity-tested.",
+  "Three high-leverage next steps. One, cross-event validation on Suez 2021, Panama 2023, Red Sea 2023-24 — same framework, different chokepoint. Two, better maritime data: Baltic Dirty Tanker Index, refinery utilization rates, satellite tanker tracking by destination. Three, fix the search objective to min of test Sharpe and forward Sharpe. That last one is a two-line code change and would immediately improve the search.",
+  "To close: this wasn't a project to build a profitable trading strategy. It was a falsification study. Simplicity won. The null held for maritime data. And the methodology lesson — that the forward holdout is the only honest defense against short-window overfitting — is applicable far beyond this event. That's the contribution. Thank you."
+]
+</script>
+<style>
+:root {
+  --navy: #0D1B2A;
+  --navy-2: #1B2B3F;
+  --slate: #4A5568;
+  --slate-2: #718096;
+  --slate-soft: #CBD5E0;
+  --teal: #2DD4BF;
+  --teal-deep: #0E9F8F;
+  --coral: #F87171;
+  --coral-deep: #C44545;
+  --gold: #D4A24C;
+  --bg: #F8F9FA;
+  --bg-2: #EFEFEA;
+  --line: #E2E5E9;
+
+  --serif: "Playfair Display", Georgia, serif;
+  --sans: "Inter", -apple-system, "Segoe UI", sans-serif;
+  --mono: "JetBrains Mono", "SF Mono", Consolas, monospace;
+
+  --type-mega: 156px;
+  --type-callout: 88px;
+  --type-h1: 64px;
+  --type-h2: 48px;
+  --type-title: 52px;
+  --type-subtitle: 32px;
+  --type-body: 26px;
+  --type-small: 24px;
+
+  --pad-x: 96px;
+  --pad-top: 84px;
+  --pad-bottom: 72px;
+  --gap-title: 44px;
+  --gap-item: 22px;
+}
+
+* { box-sizing: border-box; }
+
+deck-stage { background: #000; }
+
+section {
+  background: var(--bg);
+  color: var(--navy);
+  font-family: var(--sans);
+  font-size: var(--type-body);
+  line-height: 1.45;
+  padding: var(--pad-top) var(--pad-x) var(--pad-bottom);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+/* Universal typography */
+.eyebrow {
+  font-family: var(--mono);
+  font-size: 24px;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  color: var(--slate-2);
+  font-weight: 500;
+}
+.eyebrow .dot {
+  display: inline-block; width: 10px; height: 10px;
+  border-radius: 50%; background: var(--teal); margin-right: 14px;
+  vertical-align: middle; transform: translateY(-2px);
+}
+
+.slide-title {
+  font-family: var(--serif);
+  font-size: var(--type-title);
+  font-weight: 700;
+  color: var(--navy);
+  line-height: 1.1;
+  letter-spacing: -0.01em;
+  margin: 24px 0 var(--gap-title);
+  max-width: 1500px;
+}
+
+.slide-subtitle {
+  font-family: var(--sans);
+  font-size: var(--type-subtitle);
+  color: var(--slate);
+  font-weight: 400;
+  line-height: 1.3;
+  margin-top: -28px;
+  margin-bottom: var(--gap-title);
+  max-width: 1400px;
+}
+
+.slide-footer {
+  position: absolute;
+  left: var(--pad-x); right: var(--pad-x); bottom: 32px;
+  display: flex; justify-content: space-between; align-items: center;
+  font-family: var(--mono);
+  font-size: 18px;
+  color: var(--slate-2);
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+.slide-footer .strait { color: var(--navy); font-weight: 600; }
+.slide-footer .num { color: var(--teal-deep); }
+
+/* Bullets */
+ul.bullets {
+  list-style: none;
+  padding: 0; margin: 0;
+  display: flex; flex-direction: column;
+  gap: var(--gap-item);
+  max-width: 1400px;
+}
+ul.bullets li {
+  position: relative;
+  padding-left: 44px;
+  font-size: var(--type-body);
+  color: var(--navy);
+  line-height: 1.45;
+}
+ul.bullets li::before {
+  content: ""; position: absolute;
+  left: 0; top: 16px;
+  width: 22px; height: 2px;
+  background: var(--teal);
+}
+
+/* Common card */
+.card {
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  padding: 28px 32px;
+}
+.card .label {
+  font-family: var(--mono);
+  font-size: 20px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--slate-2);
+  margin-bottom: 12px;
+}
+.card .value {
+  font-family: var(--serif);
+  font-size: 56px;
+  font-weight: 700;
+  color: var(--navy);
+  line-height: 1;
+}
+.card .desc {
+  margin-top: 14px;
+  font-size: var(--type-small);
+  color: var(--slate);
+  line-height: 1.4;
+}
+
+/* Status badges */
+.badge {
+  display: inline-flex; align-items: center; gap: 10px;
+  padding: 8px 18px; border-radius: 4px;
+  font-family: var(--mono); font-size: 22px; font-weight: 600;
+  letter-spacing: 0.08em; text-transform: uppercase;
+}
+.badge.ok { background: rgba(45, 212, 191, 0.15); color: var(--teal-deep); }
+.badge.no { background: rgba(248, 113, 113, 0.15); color: var(--coral-deep); }
+.badge.warn { background: rgba(212, 162, 76, 0.15); color: #9a7327; }
+.badge.untested { background: #ECEEF1; color: var(--slate); }
+
+/* Tables */
+table.data {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--type-small);
+  color: var(--navy);
+}
+table.data th {
+  text-align: left;
+  font-family: var(--mono);
+  font-weight: 500;
+  font-size: 18px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--slate-2);
+  padding: 14px 16px;
+  border-bottom: 1.5px solid var(--navy);
+}
+table.data td {
+  padding: 14px 16px;
+  border-bottom: 1px solid var(--line);
+  vertical-align: middle;
+}
+table.data tr.exporter td { background: rgba(45, 212, 191, 0.07); }
+table.data tr.importer td { background: rgba(248, 113, 113, 0.05); }
+table.data tr.win td { background: rgba(45, 212, 191, 0.14); font-weight: 600; }
+table.data tr.lose td { background: rgba(248, 113, 113, 0.12); color: var(--coral-deep); font-weight: 600; }
+table.data tr.bench td { background: var(--bg-2); }
+.num-pos { color: var(--teal-deep); font-family: var(--mono); font-weight: 600; }
+.num-neg { color: var(--coral-deep); font-family: var(--mono); font-weight: 600; }
+.num-neu { color: var(--slate); font-family: var(--mono); }
+
+/* Layout helpers */
+.row { display: flex; gap: 28px; }
+.col { display: flex; flex-direction: column; gap: 22px; }
+.grow { flex: 1; }
+.center { display: flex; align-items: center; justify-content: center; }
+.spread { display: flex; justify-content: space-between; align-items: center; }
+.fill { width: 100%; height: 100%; }
+
+/* Section dividers */
+section.divider {
+  background: var(--navy);
+  color: var(--bg);
+}
+section.divider .slide-title { color: var(--bg); }
+section.divider .eyebrow { color: var(--teal); }
+
+/* Code chip */
+.code {
+  font-family: var(--mono);
+  font-size: 22px;
+  background: var(--navy);
+  color: #c5e9e3;
+  padding: 4px 10px;
+  border-radius: 3px;
+}
+
+.note-input {
+  display: inline-block;
+  padding: 2px 12px;
+  font-family: var(--mono);
+  font-size: 0.92em;
+  background: rgba(212, 162, 76, 0.18);
+  color: #8a6420;
+  border: 1px dashed var(--gold);
+  border-radius: 3px;
+}
+</style>
+</head>
+<body>
+<deck-stage width="1920" height="1080">
+<!-- ====== SLIDE 1: TITLE ====== -->
+<section data-label="01 Title" style="background:var(--navy); color:var(--bg); padding:0;">
+  <div style="position:absolute; inset:0; overflow:hidden;">
+    <!-- Gulf map abstraction -->
+    <svg viewBox="0 0 1920 1080" preserveAspectRatio="xMidYMid slice" style="position:absolute; inset:0; width:100%; height:100%; opacity:0.55;">
+      <defs>
+        <radialGradient id="g1" cx="50%" cy="50%" r="60%">
+          <stop offset="0%" stop-color="#1B2B3F"/>
+          <stop offset="100%" stop-color="#0D1B2A"/>
+        </radialGradient>
+      </defs>
+      <rect width="1920" height="1080" fill="url(#g1)"/>
+      <!-- Coastline blobs (abstract Gulf) -->
+      <path d="M 0,460 Q 280,420 540,500 T 980,540 Q 1180,580 1320,520 T 1620,470 L 1920,500 L 1920,0 L 0,0 Z" fill="#0B1622" opacity="0.85"/>
+      <path d="M 0,720 Q 220,760 480,720 T 880,740 Q 1080,760 1280,720 T 1620,760 L 1920,740 L 1920,1080 L 0,1080 Z" fill="#0B1622" opacity="0.85"/>
+      <!-- Strait line -->
+      <path d="M 920,540 Q 1040,620 1180,640 Q 1240,650 1300,640" stroke="#2DD4BF" stroke-width="6" fill="none" opacity="0.85"/>
+      <!-- Highlight glow -->
+      <circle cx="1100" cy="630" r="180" fill="#2DD4BF" opacity="0.07"/>
+      <circle cx="1100" cy="630" r="80" fill="#2DD4BF" opacity="0.12"/>
+      <!-- Latitude/longitude grid -->
+      <g stroke="#2DD4BF" stroke-width="0.5" opacity="0.08">
+        <line x1="0" y1="200" x2="1920" y2="200"/>
+        <line x1="0" y1="400" x2="1920" y2="400"/>
+        <line x1="0" y1="600" x2="1920" y2="600"/>
+        <line x1="0" y1="800" x2="1920" y2="800"/>
+        <line x1="320" y1="0" x2="320" y2="1080"/>
+        <line x1="640" y1="0" x2="640" y2="1080"/>
+        <line x1="960" y1="0" x2="960" y2="1080"/>
+        <line x1="1280" y1="0" x2="1280" y2="1080"/>
+        <line x1="1600" y1="0" x2="1600" y2="1080"/>
+      </g>
+      <!-- Strait labels -->
+      <text x="1250" y="630" fill="#2DD4BF" font-family="JetBrains Mono, monospace" font-size="26" letter-spacing="3">STRAIT OF HORMUZ · 26.5°N 56.2°E</text>
+    </svg>
+  </div>
+  <div style="position:relative; z-index:2; padding:96px 96px 96px; display:flex; flex-direction:column; height:100%; justify-content:space-between;">
+    <div class="eyebrow" style="color:var(--teal);"><span class="dot"></span>AI IN FINANCIAL ANALYTICS · CRISIS TRADING STUDY</div>
+    <div>
+      <div style="font-family:var(--mono); font-size:28px; color:var(--teal); letter-spacing:0.3em; margin-bottom:24px;">STRAIT&nbsp;&nbsp;TALK</div>
+      <h1 style="font-family:var(--serif); font-size:104px; font-weight:700; line-height:1.02; color:#fff; max-width:1500px; letter-spacing:-0.015em; margin:0;">
+        Does maritime physical data add value to a geopolitical crisis trading strategy?
+      </h1>
+      <p style="font-family:var(--sans); font-size:34px; color:var(--slate-soft); font-weight:300; margin-top:36px; max-width:1300px; line-height:1.3;">
+        A pre-registered nested model study of the 2026 Strait of Hormuz crisis.
+      </p>
+    </div>
+    <div style="display:flex; justify-content:space-between; align-items:flex-end; font-family:var(--mono); font-size:26px; color:var(--slate-soft); letter-spacing:0.08em;">
+      <div style="display:flex; flex-direction:column; gap:14px; font-size:26px;">
+        <div><span class="note-input" style="font-size:24px;">[NEEDS INPUT: Student name]</span></div>
+        <div><span class="note-input" style="font-size:24px;">[NEEDS INPUT: Course name and number]</span></div>
+        <div><span class="note-input" style="font-size:24px;">[NEEDS INPUT: Professor name]</span> &nbsp;|&nbsp; <span class="note-input" style="font-size:24px;">[NEEDS INPUT: Institution]</span></div>
+      </div>
+      <div style="text-align:right;">
+        <div style="color:var(--teal); letter-spacing:0.2em;">MAY 2026</div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ====== SLIDE 2: EXECUTIVE SUMMARY ====== -->
+<section data-label="02 Executive Summary">
+  <div class="eyebrow"><span class="dot"></span>EXECUTIVE SUMMARY · 01 / 27</div>
+  <h2 class="slide-title">Four findings you can take away.</h2>
+  <div style="display:grid; grid-template-columns: 1fr 1fr; grid-template-rows: 1fr 1fr; gap:28px; flex:1; max-width:1700px;">
+    <!-- Finding 1 -->
+    <div style="background:#fff; border-top:6px solid var(--teal); padding:36px 40px; display:flex; flex-direction:column; justify-content:space-between;">
+      <div>
+        <div style="display:flex; align-items:baseline; gap:18px;">
+          <span style="font-family:var(--mono); color:var(--teal-deep); font-size:22px;">01</span>
+          <span class="badge ok">✓ Confirmed</span>
+        </div>
+        <div style="font-family:var(--serif); font-size:36px; font-weight:700; line-height:1.15; margin-top:18px; color:var(--navy);">Simple labels work.</div>
+        <div style="font-size:22px; color:var(--slate); margin-top:14px; line-height:1.45;">Long exporters / short importers beat SPY in the 44-day crisis window.</div>
+      </div>
+      <div style="display:flex; gap:32px; margin-top:24px; align-items:baseline;">
+        <div><div style="font-family:var(--serif); font-size:64px; font-weight:700; color:var(--teal-deep); line-height:1;">+4.6%</div><div style="font-family:var(--mono); font-size:18px; color:var(--slate-2); letter-spacing:0.1em; text-transform:uppercase; margin-top:6px;">active return</div></div>
+        <div><div style="font-family:var(--serif); font-size:64px; font-weight:700; color:var(--teal-deep); line-height:1;">2.36</div><div style="font-family:var(--mono); font-size:18px; color:var(--slate-2); letter-spacing:0.1em; text-transform:uppercase; margin-top:6px;">sharpe</div></div>
+      </div>
+    </div>
+    <!-- Finding 2 -->
+    <div style="background:#fff; border-top:6px solid var(--teal); padding:36px 40px; display:flex; flex-direction:column; justify-content:space-between;">
+      <div>
+        <div style="display:flex; align-items:baseline; gap:18px;">
+          <span style="font-family:var(--mono); color:var(--teal-deep); font-size:22px;">02</span>
+          <span class="badge no">H1 Rejected</span>
+        </div>
+        <div style="font-family:var(--serif); font-size:36px; font-weight:700; line-height:1.15; margin-top:18px; color:var(--navy);">Labels alone capture the thesis.</div>
+        <div style="font-size:22px; color:var(--slate); margin-top:14px; line-height:1.45;">Adding maritime physical-flow data (IMF PortWatch) did not improve results.</div>
+      </div>
+      <div style="margin-top:24px; font-family:var(--mono); font-size:20px; color:var(--slate); line-height:1.5;">M4 Sharpe <span style="color:var(--coral-deep); font-weight:600;">1.54</span> &nbsp;&lt;&nbsp; M3 Sharpe <span style="color:var(--teal-deep); font-weight:600;">2.36</span></div>
+    </div>
+    <!-- Finding 3 -->
+    <div style="background:#fff; border-top:6px solid var(--coral); padding:36px 40px; display:flex; flex-direction:column; justify-content:space-between;">
+      <div>
+        <div style="display:flex; align-items:baseline; gap:18px;">
+          <span style="font-family:var(--mono); color:var(--coral-deep); font-size:22px;">03</span>
+          <span class="badge no">✗ Harmful</span>
+        </div>
+        <div style="font-family:var(--serif); font-size:36px; font-weight:700; line-height:1.15; margin-top:18px; color:var(--navy);">Complexity is dangerous.</div>
+        <div style="font-size:22px; color:var(--slate); margin-top:14px; line-height:1.45;">The full depletion-clock signal (v2) lost on a sign-inversion bug.</div>
+      </div>
+      <div style="display:flex; gap:32px; margin-top:24px; align-items:baseline;">
+        <div><div style="font-family:var(--serif); font-size:64px; font-weight:700; color:var(--coral-deep); line-height:1;">−3.5%</div><div style="font-family:var(--mono); font-size:18px; color:var(--slate-2); letter-spacing:0.1em; text-transform:uppercase; margin-top:6px;">return</div></div>
+        <div><div style="font-family:var(--serif); font-size:64px; font-weight:700; color:var(--coral-deep); line-height:1;">−2.60</div><div style="font-family:var(--mono); font-size:18px; color:var(--slate-2); letter-spacing:0.1em; text-transform:uppercase; margin-top:6px;">sharpe</div></div>
+      </div>
+    </div>
+    <!-- Finding 4 -->
+    <div style="background:var(--navy); color:#fff; border-top:6px solid var(--gold); padding:36px 40px; display:flex; flex-direction:column; justify-content:space-between;">
+      <div>
+        <div style="display:flex; align-items:baseline; gap:18px;">
+          <span style="font-family:var(--mono); color:var(--gold); font-size:22px;">04</span>
+          <span class="badge warn">⚠ Methodology</span>
+        </div>
+        <div style="font-family:var(--serif); font-size:36px; font-weight:700; line-height:1.15; margin-top:18px; color:#fff;">Logic audits are not enough.</div>
+        <div style="font-size:22px; color:var(--slate-soft); margin-top:14px; line-height:1.45;">The forward holdout is the only real defense against test-window overfitting.</div>
+      </div>
+      <div style="margin-top:24px;"><div style="font-family:var(--serif); font-size:96px; font-weight:700; color:var(--gold); line-height:1;">79%</div><div style="font-family:var(--mono); font-size:18px; color:var(--slate-soft); letter-spacing:0.1em; text-transform:uppercase; margin-top:6px;">of logic-passing configs overfit</div></div>
+    </div>
+  </div>
+</section>
+
+<!-- ====== SLIDE 3: RESEARCH QUESTION & HYPOTHESES ====== -->
+<section data-label="03 Hypotheses">
+  <div class="eyebrow"><span class="dot"></span>PRE-REGISTERED PROTOCOL · 02 / 27</div>
+  <h2 class="slide-title">One question, three locked hypotheses.</h2>
+  <div style="display:grid; grid-template-columns: 1fr 1fr; gap:56px; flex:1; max-width:1750px;">
+    <!-- Left: research question -->
+    <div style="display:flex; flex-direction:column; justify-content:flex-start;">
+      <div class="eyebrow" style="font-size:20px; margin-bottom:24px;">RESEARCH QUESTION</div>
+      <div style="position:relative; padding-left:32px; border-left:4px solid var(--teal);">
+        <div style="font-family:var(--serif); font-size:36px; line-height:1.32; color:var(--navy); font-weight:600; font-style:italic;">
+          Does maritime physical-flow data — vessel transit counts, depletion clocks, congestion proxies — add predictive value beyond simple oil-exposure labels for forecasting the equity cross-section during a Strait of Hormuz crisis?
+        </div>
+      </div>
+      <div style="margin-top:40px; font-family:var(--mono); font-size:20px; color:var(--slate); line-height:1.6;">
+        Pre-registered in <span class="code">00_protocol.md</span><br>
+        before any out-of-sample evaluation.
+      </div>
+    </div>
+    <!-- Right: hypothesis stack -->
+    <div style="display:flex; flex-direction:column; gap:22px;">
+      <div class="eyebrow" style="font-size:20px;">HYPOTHESES &amp; FINAL VERDICTS</div>
+      <div style="background:#fff; border-left:5px solid var(--teal); padding:24px 30px;">
+        <div style="display:flex; justify-content:space-between; align-items:center;">
+          <span style="font-family:var(--mono); font-size:24px; color:var(--navy); font-weight:600;">H0 — NULL</span>
+          <span class="badge ok">Strongly supported</span>
+        </div>
+        <div style="font-size:24px; color:var(--slate); margin-top:10px;">Labels alone explain the cross-section.</div>
+      </div>
+      <div style="background:#fff; border-left:5px solid var(--coral); padding:24px 30px;">
+        <div style="display:flex; justify-content:space-between; align-items:center;">
+          <span style="font-family:var(--mono); font-size:24px; color:var(--navy); font-weight:600;">H1 — MARITIME ADDS VALUE</span>
+          <span class="badge no">Rejected</span>
+        </div>
+        <div style="font-size:24px; color:var(--slate); margin-top:10px;">PortWatch tilt improves Sharpe and active return.</div>
+      </div>
+      <div style="background:#fff; border-left:5px solid var(--slate-soft); padding:24px 30px;">
+        <div style="display:flex; justify-content:space-between; align-items:center;">
+          <span style="font-family:var(--mono); font-size:24px; color:var(--navy); font-weight:600;">H2 — MARITIME HELPS TIMING</span>
+          <span class="badge untested">Untested</span>
+        </div>
+        <div style="font-size:24px; color:var(--slate); margin-top:10px;">Data resolution insufficient to evaluate.</div>
+      </div>
+      <div style="background:var(--navy); color:var(--slate-soft); padding:22px 28px; margin-top:8px; font-family:var(--mono); font-size:19px; line-height:1.55;">
+        <span style="color:var(--teal);">LOCKED SUCCESS CRITERION FOR H1:</span><br>
+        M4 test Sharpe &gt; M3 by ≥ 0.3 &nbsp;∧&nbsp; M4 fwd Sharpe &gt; M3 &nbsp;∧&nbsp; IR &gt; 0.5 in test.
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ====== SLIDE 4: TRADING THESIS ====== -->
+<section data-label="04 Thesis">
+  <div class="eyebrow"><span class="dot"></span>THE THESIS · 03 / 27</div>
+  <h2 class="slide-title">A chokepoint closes, returns diverge.</h2>
+  <div style="display:grid; grid-template-columns: 0.95fr 1.05fr; gap:60px; flex:1; align-items:stretch;">
+    <!-- Left: map -->
+    <div style="position:relative; background:var(--navy); padding:40px; overflow:hidden;">
+      <svg viewBox="0 0 700 700" style="width:100%; height:100%;">
+        <defs>
+          <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+            <path d="M 0 0 L 10 5 L 0 10 z" fill="#2DD4BF"/>
+          </marker>
+        </defs>
+        <!-- Gulf land masses (abstract) -->
+        <path d="M 80,180 Q 160,140 280,170 Q 380,190 460,160 Q 540,140 620,180 L 620,80 L 80,80 Z" fill="#1B2B3F"/>
+        <path d="M 100,500 Q 200,460 320,490 Q 420,510 520,490 Q 600,475 660,510 L 660,640 L 100,640 Z" fill="#1B2B3F"/>
+        <!-- Persian Gulf water -->
+        <path d="M 80,180 Q 160,140 280,170 Q 380,190 460,160 Q 540,140 620,180 L 660,510 Q 600,475 520,490 Q 420,510 320,490 Q 200,460 100,500 Z" fill="#0B1622"/>
+        <!-- Strait highlight -->
+        <ellipse cx="540" cy="330" rx="50" ry="22" fill="#2DD4BF" opacity="0.18"/>
+        <ellipse cx="540" cy="330" rx="22" ry="9" fill="#2DD4BF" opacity="0.5"/>
+        <!-- Flow arrow -->
+        <path d="M 200,300 Q 360,310 510,320" stroke="#2DD4BF" stroke-width="3.5" fill="none" stroke-dasharray="6 6" marker-end="url(#arrow)"/>
+        <!-- Outflow to Asia -->
+        <path d="M 560,340 Q 610,420 640,520" stroke="#2DD4BF" stroke-width="3.5" fill="none" stroke-dasharray="6 6" marker-end="url(#arrow)"/>
+        <!-- Labels -->
+        <text x="200" y="260" fill="#F8F9FA" font-family="JetBrains Mono, monospace" font-size="16" letter-spacing="2">PERSIAN GULF</text>
+        <text x="540" y="370" fill="#2DD4BF" font-family="JetBrains Mono, monospace" font-size="16" letter-spacing="2" text-anchor="middle">HORMUZ</text>
+        <text x="640" y="560" fill="#F8F9FA" font-family="JetBrains Mono, monospace" font-size="14" letter-spacing="2" text-anchor="end">→ ASIA / EUROPE</text>
+        <!-- Big stat -->
+        <text x="350" y="640" fill="#2DD4BF" font-family="Playfair Display, serif" font-size="68" font-weight="700" text-anchor="middle">~20%</text>
+        <text x="350" y="675" fill="#CBD5E0" font-family="JetBrains Mono, monospace" font-size="14" letter-spacing="3" text-anchor="middle">OF GLOBAL OIL SUPPLY DAILY</text>
+      </svg>
+    </div>
+    <!-- Right: divergence chart + bullets -->
+    <div style="display:flex; flex-direction:column; gap:28px;">
+      <div style="background:#fff; padding:28px 36px; height:340px; position:relative;">
+        <div class="eyebrow" style="font-size:18px;">CROSS-SECTIONAL DIVERGENCE FROM CRISIS DATE</div>
+        <svg viewBox="0 0 700 240" style="width:100%; height:calc(100% - 36px); margin-top:8px;">
+          <!-- axis -->
+          <line x1="40" y1="220" x2="680" y2="220" stroke="#CBD5E0" stroke-width="1"/>
+          <line x1="40" y1="20" x2="40" y2="220" stroke="#CBD5E0" stroke-width="1"/>
+          <!-- crisis marker -->
+          <line x1="300" y1="20" x2="300" y2="220" stroke="#F87171" stroke-width="1.5" stroke-dasharray="4 4"/>
+          <text x="305" y="35" fill="#C44545" font-family="JetBrains Mono, monospace" font-size="11" letter-spacing="1">CRISIS: FEB 28, 2026</text>
+          <!-- pre-crisis flat lines -->
+          <path d="M 40,130 L 295,128" stroke="#4A5568" stroke-width="2.5" fill="none"/>
+          <path d="M 40,132 L 295,134" stroke="#4A5568" stroke-width="2.5" fill="none"/>
+          <!-- exporter line up -->
+          <path d="M 300,130 Q 380,110 450,80 T 680,40" stroke="#2DD4BF" stroke-width="3.5" fill="none"/>
+          <!-- importer line down -->
+          <path d="M 300,130 Q 380,155 450,180 T 680,200" stroke="#F87171" stroke-width="3.5" fill="none"/>
+          <!-- labels -->
+          <text x="690" y="44" fill="#0E9F8F" font-family="Inter, sans-serif" font-size="14" font-weight="600" text-anchor="end">OIL EXPORTERS</text>
+          <text x="690" y="60" fill="#4A5568" font-family="JetBrains Mono, monospace" font-size="10">CA · BR · AU</text>
+          <text x="690" y="200" fill="#C44545" font-family="Inter, sans-serif" font-size="14" font-weight="600" text-anchor="end">OIL IMPORTERS</text>
+          <text x="680" y="216" fill="#4A5568" font-family="JetBrains Mono, monospace" font-size="10" text-anchor="end">JP · KR · IN · DE · UK · SG · TW</text>
+        </svg>
+      </div>
+      <ul class="bullets" style="font-size:22px;">
+        <li>Asymmetric shock: importers face supply stress; exporters capture premium prices.</li>
+        <li>Exposure is measurable: <span class="code">oil_import_dependence × hormuz_share × oil_beta</span>.</li>
+        <li>Strategy: long exporters, short importers, dollar-neutral, rebalanced weekly.</li>
+        <li>Crisis event modeled: <strong>Operation Epic Fury</strong>, Feb 28, 2026. <span class="note-input">[NEEDS INPUT: real-world or simulated?]</span></li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<!-- ====== SLIDE 5: DATA SOURCES OVERVIEW ====== -->
+<section data-label="05 Data Sources">
+  <div class="eyebrow"><span class="dot"></span>DATA ARCHITECTURE · 04 / 27</div>
+  <h2 class="slide-title">Five data sources, four of them free.</h2>
+  <div style="display:flex; flex-direction:column; gap:36px; flex:1;">
+    <!-- Pipeline -->
+    <div style="display:grid; grid-template-columns: repeat(5, 1fr); gap:18px; align-items:stretch;">
+      <!-- Source 1 -->
+      <div style="background:#fff; border-top:4px solid var(--teal); padding:24px 22px;">
+        <div style="font-family:var(--mono); font-size:14px; letter-spacing:0.16em; color:var(--slate-2); text-transform:uppercase;">01 · Equity Prices</div>
+        <div style="font-family:var(--serif); font-size:26px; font-weight:700; color:var(--navy); margin-top:10px; line-height:1.15;">yfinance / Stooq</div>
+        <div style="font-size:18px; color:var(--slate); margin-top:14px; line-height:1.45;">96 stock prices, daily close-to-close, auto-adjusted to USD.</div>
+        <div style="margin-top:18px; font-family:var(--mono); font-size:13px; letter-spacing:0.08em; color:var(--teal-deep);">NO KEY · DAILY</div>
+      </div>
+      <!-- Source 2 -->
+      <div style="background:#fff; border-top:4px solid var(--teal); padding:24px 22px;">
+        <div style="font-family:var(--mono); font-size:14px; letter-spacing:0.16em; color:var(--slate-2); text-transform:uppercase;">02 · Maritime</div>
+        <div style="font-family:var(--serif); font-size:26px; font-weight:700; color:var(--navy); margin-top:10px; line-height:1.15;">IMF PortWatch</div>
+        <div style="font-size:18px; color:var(--slate); margin-top:14px; line-height:1.45;">Daily vessel transit counts, Strait of Hormuz (chokepoint14).</div>
+        <div style="margin-top:18px; font-family:var(--mono); font-size:13px; letter-spacing:0.08em; color:var(--teal-deep);">NO KEY · DAILY</div>
+      </div>
+      <!-- Source 3 -->
+      <div style="background:#fff; border-top:4px solid var(--teal); padding:24px 22px;">
+        <div style="font-family:var(--mono); font-size:14px; letter-spacing:0.16em; color:var(--slate-2); text-transform:uppercase;">03 · Macro</div>
+        <div style="font-family:var(--serif); font-size:26px; font-weight:700; color:var(--navy); margin-top:10px; line-height:1.15;">FRED API</div>
+        <div style="font-size:18px; color:var(--slate); margin-top:14px; line-height:1.45;">Brent (DCOILBRENTEU), WTI (DCOILWTICO), 13 country CPI series.</div>
+        <div style="margin-top:18px; font-family:var(--mono); font-size:13px; letter-spacing:0.08em; color:var(--gold);">FREE KEY · DAILY</div>
+      </div>
+      <!-- Source 4 -->
+      <div style="background:#fff; border-top:4px solid var(--teal); padding:24px 22px;">
+        <div style="font-family:var(--mono); font-size:14px; letter-spacing:0.16em; color:var(--slate-2); text-transform:uppercase;">04 · Reference</div>
+        <div style="font-family:var(--serif); font-size:26px; font-weight:700; color:var(--navy); margin-top:10px; line-height:1.15;">World Bank API</div>
+        <div style="font-size:18px; color:var(--slate); margin-top:14px; line-height:1.45;">Energy imports % of use (EG.IMP.CONS.ZS), 10 countries.</div>
+        <div style="margin-top:18px; font-family:var(--mono); font-size:13px; letter-spacing:0.08em; color:var(--teal-deep);">NO KEY · ANNUAL</div>
+      </div>
+      <!-- Source 5 -->
+      <div style="background:#fff; border-top:4px solid var(--coral); padding:24px 22px; position:relative;">
+        <div style="font-family:var(--mono); font-size:14px; letter-spacing:0.16em; color:var(--slate-2); text-transform:uppercase;">05 · News</div>
+        <div style="font-family:var(--serif); font-size:26px; font-weight:700; color:var(--navy); margin-top:10px; line-height:1.15;">GDELT DOC 2.0</div>
+        <div style="font-size:18px; color:var(--slate); margin-top:14px; line-height:1.45;">Daily article counts: Hormuz incident &amp; peace queries.</div>
+        <div style="margin-top:18px; font-family:var(--mono); font-size:13px; letter-spacing:0.08em; color:var(--coral-deep);">UNREACHABLE · DEFAULTED 0</div>
+      </div>
+    </div>
+    <!-- DataBundle target + stats -->
+    <div style="display:grid; grid-template-columns: 1.6fr 1fr; gap:30px; align-items:stretch;">
+      <div style="background:#fff; padding:26px 32px; display:flex; flex-direction:column; justify-content:center;">
+        <div class="eyebrow" style="font-size:18px;">PIPELINE FACTS</div>
+        <div style="display:flex; gap:36px; margin-top:14px; align-items:baseline; flex-wrap:wrap;">
+          <div><span style="font-family:var(--serif); font-size:48px; font-weight:700; color:var(--teal-deep);">≈ 5 min</span><div style="font-family:var(--mono); font-size:16px; color:var(--slate); letter-spacing:0.1em; text-transform:uppercase; margin-top:4px;">full pipeline on laptop</div></div>
+          <div><span style="font-family:var(--serif); font-size:48px; font-weight:700; color:var(--teal-deep);">100%</span><div style="font-family:var(--mono); font-size:16px; color:var(--slate); letter-spacing:0.1em; text-transform:uppercase; margin-top:4px;">deterministic, reproducible</div></div>
+          <div><span class="code" style="font-size:24px;">python run_sprint.py</span></div>
+        </div>
+      </div>
+      <div style="background:var(--navy); color:#fff; padding:28px 36px;">
+        <div class="eyebrow" style="color:var(--teal); font-size:18px;">VALIDATED OBJECT</div>
+        <div style="font-family:var(--serif); font-size:40px; font-weight:700; margin-top:10px;">DataBundle</div>
+        <div style="font-size:20px; color:var(--slate-soft); margin-top:10px; line-height:1.4;">Typed Python dataclass — schema-checked at ingestion. Raises loudly on missing columns.</div>
+      </div>
+    </div>
+  </div>
+</section>
+<!-- ====== SLIDE 6: PRICE DATA ====== -->
+<section data-label="06 Universe">
+  <div class="eyebrow"><span class="dot"></span>EQUITY UNIVERSE · 05 / 27</div>
+  <h2 class="slide-title">96 stocks, 10 countries, 343 trading days.</h2>
+  <div style="display:grid; grid-template-columns: 1.55fr 1fr; gap:48px; flex:1;">
+    <div>
+      <table class="data">
+        <thead>
+          <tr><th>Country</th><th>Role</th><th style="text-align:right;">Stocks</th><th>Examples</th></tr>
+        </thead>
+        <tbody>
+          <tr class="exporter"><td>Australia</td><td>Exporter</td><td style="text-align:right;" class="num-pos">10</td><td>WDS.AX, STO.AX (oil) · CBA.AX (non-oil)</td></tr>
+          <tr class="exporter"><td>Brazil</td><td>Exporter</td><td style="text-align:right;" class="num-pos">9</td><td>PETR4.SA, PETR3.SA (oil) · ITUB4.SA (non-oil)</td></tr>
+          <tr class="exporter"><td>Canada</td><td>Exporter</td><td style="text-align:right;" class="num-pos">10</td><td>CNQ.TO, SU.TO (oil) · RY.TO (non-oil)</td></tr>
+          <tr class="importer"><td>Germany</td><td>Importer</td><td style="text-align:right;" class="num-neg">9</td><td>BAS.DE, VOW3.DE (oil) · SAP.DE (non-oil)</td></tr>
+          <tr class="importer"><td>India</td><td>Importer</td><td style="text-align:right;" class="num-neg">10</td><td>ONGC.NS, BPCL.NS (oil) · TCS.NS (non-oil)</td></tr>
+          <tr class="importer"><td>Japan</td><td>Importer</td><td style="text-align:right;" class="num-neg">10</td><td>1605.T, 5020.T (oil) · 9984.T (non-oil)</td></tr>
+          <tr class="importer"><td>Singapore</td><td>Importer</td><td style="text-align:right;" class="num-neg">8</td><td>BN4.SI, U96.SI (oil) · D05.SI (non-oil)</td></tr>
+          <tr class="importer"><td>South Korea</td><td>Importer</td><td style="text-align:right;" class="num-neg">10</td><td>010950.KS (oil) · 005930.KS (non-oil)</td></tr>
+          <tr class="importer"><td>Taiwan</td><td>Importer</td><td style="text-align:right;" class="num-neg">10</td><td>6505.TW (oil) · 2330.TW (non-oil)</td></tr>
+          <tr class="importer"><td>UK</td><td>Importer</td><td style="text-align:right;" class="num-neg">10</td><td>SHEL.L, BP.L (oil) · GSK.L (non-oil)</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div style="display:flex; flex-direction:column; gap:24px;">
+      <div class="eyebrow" style="font-size:20px;">UNIVERSE AT A GLANCE</div>
+      <div style="display:grid; grid-template-columns:1fr 1fr; gap:18px;">
+        <div style="background:#fff; padding:24px 28px;">
+          <div style="font-family:var(--serif); font-size:72px; font-weight:700; color:var(--navy); line-height:1;">96</div>
+          <div style="font-family:var(--mono); font-size:18px; color:var(--slate-2); letter-spacing:0.1em; text-transform:uppercase; margin-top:8px;">total stocks</div>
+        </div>
+        <div style="background:#fff; padding:24px 28px;">
+          <div style="font-family:var(--serif); font-size:72px; font-weight:700; color:var(--navy); line-height:1;">343</div>
+          <div style="font-family:var(--mono); font-size:18px; color:var(--slate-2); letter-spacing:0.1em; text-transform:uppercase; margin-top:8px;">trading days</div>
+        </div>
+        <div style="background:rgba(45,212,191,0.12); padding:24px 28px;">
+          <div style="font-family:var(--serif); font-size:72px; font-weight:700; color:var(--teal-deep); line-height:1;">47</div>
+          <div style="font-family:var(--mono); font-size:18px; color:var(--teal-deep); letter-spacing:0.1em; text-transform:uppercase; margin-top:8px;">oil-exposed</div>
+        </div>
+        <div style="background:var(--bg-2); padding:24px 28px;">
+          <div style="font-family:var(--serif); font-size:72px; font-weight:700; color:var(--slate); line-height:1;">49</div>
+          <div style="font-family:var(--mono); font-size:18px; color:var(--slate); letter-spacing:0.1em; text-transform:uppercase; margin-top:8px;">non-oil</div>
+        </div>
+      </div>
+      <div style="background:var(--navy); color:#fff; padding:26px 30px;">
+        <div class="eyebrow" style="color:var(--teal); font-size:18px;">SLEEVE DESIGN</div>
+        <div style="font-size:21px; line-height:1.5; margin-top:12px; color:var(--slate-soft);">
+          Each country has both oil-exposed and non-oil sleeves — letting us test <em style="color:#fff;">within-country</em> differences and control for country beta.
+        </div>
+      </div>
+      <div style="font-family:var(--mono); font-size:18px; color:var(--slate); border-top:1px solid var(--line); padding-top:18px;">
+        Window: <span style="color:var(--navy); font-weight:600;">JAN 2, 2025 → MAY 15, 2026</span>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ====== SLIDE 7: PORTWATCH ====== -->
+<section data-label="07 PortWatch">
+  <div class="eyebrow"><span class="dot"></span>ALT DATA I · 06 / 27</div>
+  <h2 class="slide-title">The maritime signal: daily vessel counts at Hormuz.</h2>
+  <div style="display:grid; grid-template-columns: 1fr 1fr; gap:48px; flex:1;">
+    <!-- Left: schema -->
+    <div style="display:flex; flex-direction:column; gap:24px;">
+      <div style="background:var(--navy); padding:32px 36px; color:#fff; font-family:var(--mono); font-size:20px; line-height:1.7;">
+        <div style="color:var(--teal); font-size:16px; letter-spacing:0.16em; margin-bottom:18px;">PORTWATCH FEATURESERVER · CHOKEPOINT14</div>
+        <div style="display:grid; grid-template-columns: 1fr 1fr; gap:6px 28px;">
+          <div style="color:var(--slate-soft);">date</div><div>DatetimeIndex</div>
+          <div style="color:var(--slate-soft);">n_total</div><div>integer transits</div>
+          <div style="color:var(--slate-soft);">n_tanker</div><div>integer tankers</div>
+          <div style="color:var(--slate-soft);">n_container</div><div>integer container</div>
+          <div style="color:var(--slate-soft);">n_dry_bulk</div><div>integer dry-bulk</div>
+          <div style="color:var(--slate-soft);">capacity</div><div>DWT aggregate</div>
+          <div style="color:var(--slate-soft);">capacity_tanker</div><div>DWT tanker only</div>
+        </div>
+      </div>
+      <div style="background:#fff; padding:28px 32px;">
+        <div class="eyebrow" style="font-size:18px;">DERIVED FEATURE</div>
+        <div style="font-family:var(--mono); font-size:21px; color:var(--navy); line-height:1.5; margin-top:14px;">
+          transit_gap = <span style="color:var(--teal-deep);">(baseline_mean − daily_count)</span> / baseline_mean
+        </div>
+        <div style="margin-top:16px; font-size:20px; color:var(--slate); line-height:1.5;">
+          Baseline: 365-day mean before Feb 28, 2026 → <strong style="color:var(--navy);">65.7 transits/day</strong>. Clipped to <span class="code">[−2, +1]</span>.
+        </div>
+      </div>
+    </div>
+    <!-- Right: chart -->
+    <div style="display:flex; flex-direction:column; gap:18px;">
+      <div style="background:#fff; padding:24px 28px; height:480px; display:flex; flex-direction:column;">
+        <div class="eyebrow" style="font-size:18px;">TRANSIT_GAP OVER TIME</div>
+        <svg viewBox="0 0 720 380" style="width:100%; height:100%; margin-top:8px;">
+          <!-- axes -->
+          <line x1="60" y1="340" x2="700" y2="340" stroke="#CBD5E0" stroke-width="1"/>
+          <line x1="60" y1="40" x2="60" y2="340" stroke="#CBD5E0" stroke-width="1"/>
+          <!-- zero line -->
+          <line x1="60" y1="240" x2="700" y2="240" stroke="#718096" stroke-width="0.6" stroke-dasharray="3 3"/>
+          <text x="48" y="244" fill="#718096" font-family="JetBrains Mono, monospace" font-size="11" text-anchor="end">0</text>
+          <text x="48" y="100" fill="#718096" font-family="JetBrains Mono, monospace" font-size="11" text-anchor="end">+1.0</text>
+          <text x="48" y="338" fill="#718096" font-family="JetBrains Mono, monospace" font-size="11" text-anchor="end">−1.0</text>
+          <!-- crisis line -->
+          <line x1="470" y1="40" x2="470" y2="340" stroke="#F87171" stroke-width="1.5" stroke-dasharray="4 4"/>
+          <text x="475" y="58" fill="#C44545" font-family="JetBrains Mono, monospace" font-size="11" letter-spacing="1">FEB 28, 2026</text>
+          <!-- pre-crisis flat data -->
+          <path d="M 60,255 L 90,242 L 120,250 L 150,238 L 180,248 L 210,244 L 240,252 L 270,240 L 300,246 L 330,238 L 360,252 L 390,246 L 420,238 L 450,250 L 470,245" stroke="#4A5568" stroke-width="2" fill="none"/>
+          <!-- crisis rise -->
+          <path d="M 470,245 L 490,210 L 510,170 L 530,140 L 560,118 L 590,108 L 620,102 L 650,100 L 690,98" stroke="#2DD4BF" stroke-width="3" fill="none"/>
+          <!-- circles on key points -->
+          <circle cx="690" cy="98" r="5" fill="#2DD4BF"/>
+          <text x="685" y="86" fill="#0E9F8F" font-family="JetBrains Mono, monospace" font-size="11" text-anchor="end">+0.92 PEAK</text>
+          <!-- baseline line -->
+          <text x="62" y="252" fill="#4A5568" font-family="JetBrains Mono, monospace" font-size="10">baseline = 65.7/day</text>
+          <!-- x axis labels -->
+          <text x="60" y="358" fill="#718096" font-family="JetBrains Mono, monospace" font-size="11">JAN '25</text>
+          <text x="380" y="358" fill="#718096" font-family="JetBrains Mono, monospace" font-size="11" text-anchor="middle">JAN '26</text>
+          <text x="700" y="358" fill="#718096" font-family="JetBrains Mono, monospace" font-size="11" text-anchor="end">MAY '26</text>
+        </svg>
+      </div>
+      <div style="font-family:var(--mono); font-size:18px; color:var(--coral-deep); padding:14px 20px; background:rgba(248,113,113,0.08); border-left:3px solid var(--coral);">
+        ⚠ PortWatch ends May 5; May 6–15 forward-filled (limitation).
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ====== SLIDE 8: GDELT / FRED / WORLDBANK ====== -->
+<section data-label="08 Alt Data II">
+  <div class="eyebrow"><span class="dot"></span>ALT DATA II · 07 / 27</div>
+  <h2 class="slide-title">Three more free alt-data sources.</h2>
+  <div style="display:grid; grid-template-columns: repeat(3, 1fr); gap:30px; flex:1;">
+    <!-- GDELT -->
+    <div style="background:#fff; padding:36px 36px; display:flex; flex-direction:column; border-top:5px solid var(--coral);">
+      <div style="display:flex; justify-content:space-between; align-items:center;">
+        <div class="eyebrow" style="font-size:18px;">CARD 01 · NEWS</div>
+        <span class="badge no">0 in final</span>
+      </div>
+      <div style="font-family:var(--serif); font-size:38px; font-weight:700; color:var(--navy); margin-top:14px; line-height:1.1;">GDELT DOC 2.0</div>
+      <div style="font-size:20px; color:var(--slate); margin-top:18px; line-height:1.5;">Global news article counts. Two queries:</div>
+      <div style="font-family:var(--mono); font-size:16px; color:var(--navy); background:var(--bg-2); padding:14px 16px; margin-top:14px; line-height:1.5;">
+        <span style="color:var(--teal-deep);">Q1 incident:</span><br>"Strait of Hormuz" + attack|missile|drone|tanker|blockade
+      </div>
+      <div style="font-family:var(--mono); font-size:16px; color:var(--navy); background:var(--bg-2); padding:14px 16px; margin-top:8px; line-height:1.5;">
+        <span style="color:var(--teal-deep);">Q2 peace:</span><br>"Strait of Hormuz" + ceasefire|talks|deal|de-escalation
+      </div>
+      <div style="margin-top:auto; padding-top:18px; font-size:18px; color:var(--coral-deep); border-top:1px solid var(--line); line-height:1.4;">
+        API unreachable during pull. <strong>incident_dummy = 0</strong> throughout final results — honest limitation.
+      </div>
+    </div>
+    <!-- FRED -->
+    <div style="background:#fff; padding:36px 36px; display:flex; flex-direction:column; border-top:5px solid var(--teal);">
+      <div style="display:flex; justify-content:space-between; align-items:center;">
+        <div class="eyebrow" style="font-size:18px;">CARD 02 · MACRO</div>
+        <span class="badge ok">Workhorse</span>
+      </div>
+      <div style="font-family:var(--serif); font-size:38px; font-weight:700; color:var(--navy); margin-top:14px; line-height:1.1;">FRED API</div>
+      <div style="font-size:20px; color:var(--slate); margin-top:18px; line-height:1.5;">St. Louis Fed. Oil + 13 country CPI.</div>
+      <div style="margin-top:16px; display:flex; flex-direction:column; gap:8px;">
+        <div style="display:flex; justify-content:space-between; font-family:var(--mono); font-size:17px; padding:10px 14px; background:var(--bg-2);"><span style="color:var(--slate);">Brent crude</span><span style="color:var(--navy); font-weight:600;">DCOILBRENTEU</span></div>
+        <div style="display:flex; justify-content:space-between; font-family:var(--mono); font-size:17px; padding:10px 14px; background:var(--bg-2);"><span style="color:var(--slate);">WTI</span><span style="color:var(--navy); font-weight:600;">DCOILWTICO</span></div>
+        <div style="display:flex; justify-content:space-between; font-family:var(--mono); font-size:17px; padding:10px 14px; background:var(--bg-2);"><span style="color:var(--slate);">CPI YoY · DE</span><span style="color:var(--navy); font-weight:600;">DEUCPIALLMINMEI</span></div>
+        <div style="display:flex; justify-content:space-between; font-family:var(--mono); font-size:17px; padding:10px 14px; background:var(--bg-2);"><span style="color:var(--slate);">CPI YoY · JP</span><span style="color:var(--navy); font-weight:600;">JPNCPIALLMINMEI</span></div>
+      </div>
+      <div style="margin-top:auto; padding-top:18px; font-size:18px; color:var(--slate); border-top:1px solid var(--line); line-height:1.4;">
+        Fallback: yfinance <span class="code">BZ=F</span> / <span class="code">CL=F</span> if no key.
+      </div>
+    </div>
+    <!-- World Bank -->
+    <div style="background:#fff; padding:36px 36px; display:flex; flex-direction:column; border-top:5px solid var(--teal);">
+      <div style="display:flex; justify-content:space-between; align-items:center;">
+        <div class="eyebrow" style="font-size:18px;">CARD 03 · REFERENCE</div>
+        <span class="badge ok">Annual</span>
+      </div>
+      <div style="font-family:var(--serif); font-size:38px; font-weight:700; color:var(--navy); margin-top:14px; line-height:1.1;">World Bank API</div>
+      <div style="font-size:20px; color:var(--slate); margin-top:18px; line-height:1.5;">Net energy imports as % of energy use.</div>
+      <div style="font-family:var(--mono); font-size:18px; color:var(--navy); background:var(--bg-2); padding:14px 16px; margin-top:16px;">
+        Indicator: <span style="color:var(--teal-deep);">EG.IMP.CONS.ZS</span>
+      </div>
+      <div style="font-size:20px; color:var(--slate); margin-top:16px; line-height:1.5;">Calibrates <span class="code">oil_import_dependence</span> per country — more precise than heuristics.</div>
+      <div style="margin-top:auto; padding-top:18px; font-size:18px; color:var(--slate); border-top:1px solid var(--line); line-height:1.4;">
+        Used for metadata, not direct signal generation. Latest available year per country.
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ====== SLIDE 9: PIPELINE ====== -->
+<section data-label="09 Pipeline">
+  <div class="eyebrow"><span class="dot"></span>SYSTEM · 08 / 27</div>
+  <h2 class="slide-title">From raw API to backtest in five stages.</h2>
+  <div style="display:flex; flex-direction:column; gap:36px; flex:1;">
+    <!-- Pipeline visualization -->
+    <div style="display:flex; align-items:stretch; gap:8px;">
+      <!-- Stage 1 -->
+      <div style="flex:1; background:#fff; padding:24px 22px; border-top:4px solid var(--teal); position:relative;">
+        <div style="font-family:var(--mono); font-size:14px; color:var(--teal-deep); letter-spacing:0.16em;">01 · INGESTION</div>
+        <div style="font-family:var(--serif); font-size:24px; font-weight:700; color:var(--navy); margin-top:10px; line-height:1.2;">Pull from APIs</div>
+        <div style="font-size:17px; color:var(--slate); margin-top:10px; line-height:1.45;">yfinance · PortWatch · FRED · WorldBank · GDELT</div>
+        <div style="font-family:var(--mono); font-size:13px; color:var(--slate-2); margin-top:14px; letter-spacing:0.06em;">hormuz_lab/<br>sources.py</div>
+      </div>
+      <div style="display:flex; align-items:center; padding-top:24px;">
+        <svg width="40" height="20" viewBox="0 0 40 20"><path d="M 0,10 L 32,10 M 24,4 L 32,10 L 24,16" stroke="#0E9F8F" stroke-width="2.5" fill="none"/></svg>
+      </div>
+      <!-- Stage 2 -->
+      <div style="flex:1; background:#fff; padding:24px 22px; border-top:4px solid var(--teal);">
+        <div style="font-family:var(--mono); font-size:14px; color:var(--teal-deep); letter-spacing:0.16em;">02 · STORAGE</div>
+        <div style="font-family:var(--serif); font-size:24px; font-weight:700; color:var(--navy); margin-top:10px; line-height:1.2;">CSV layer</div>
+        <div style="font-size:17px; color:var(--slate); margin-top:10px; line-height:1.45;">data_sleeves/*.csv · data_manifest.json</div>
+        <div style="font-family:var(--mono); font-size:13px; color:var(--slate-2); margin-top:14px; letter-spacing:0.06em;">hormuz_lab/<br>data.py</div>
+      </div>
+      <div style="display:flex; align-items:center; padding-top:24px;">
+        <svg width="40" height="20" viewBox="0 0 40 20"><path d="M 0,10 L 32,10 M 24,4 L 32,10 L 24,16" stroke="#0E9F8F" stroke-width="2.5" fill="none"/></svg>
+      </div>
+      <!-- Stage 3 -->
+      <div style="flex:1; background:#fff; padding:24px 22px; border-top:4px solid var(--teal);">
+        <div style="font-family:var(--mono); font-size:14px; color:var(--teal-deep); letter-spacing:0.16em;">03 · CLEANING</div>
+        <div style="font-family:var(--serif); font-size:24px; font-weight:700; color:var(--navy); margin-top:10px; line-height:1.2;">Validate &amp; align</div>
+        <div style="font-size:17px; color:var(--slate); margin-top:10px; line-height:1.45;">validate_bundle() · ffill · USD convert</div>
+        <div style="font-family:var(--mono); font-size:13px; color:var(--slate-2); margin-top:14px; letter-spacing:0.06em;">hormuz_lab/<br>data.py</div>
+      </div>
+      <div style="display:flex; align-items:center; padding-top:24px;">
+        <svg width="40" height="20" viewBox="0 0 40 20"><path d="M 0,10 L 32,10 M 24,4 L 32,10 L 24,16" stroke="#0E9F8F" stroke-width="2.5" fill="none"/></svg>
+      </div>
+      <!-- Stage 4 -->
+      <div style="flex:1; background:#fff; padding:24px 22px; border-top:4px solid var(--teal);">
+        <div style="font-family:var(--mono); font-size:14px; color:var(--teal-deep); letter-spacing:0.16em;">04 · FEATURES</div>
+        <div style="font-family:var(--serif); font-size:24px; font-weight:700; color:var(--navy); margin-top:10px; line-height:1.2;">Build panels</div>
+        <div style="font-size:17px; color:var(--slate); margin-top:10px; line-height:1.45;">build_feature_panels() · combine_signal() · ML overlay</div>
+        <div style="font-family:var(--mono); font-size:13px; color:var(--slate-2); margin-top:14px; letter-spacing:0.06em;">hormuz_lab/<br>features.py · models.py</div>
+      </div>
+      <div style="display:flex; align-items:center; padding-top:24px;">
+        <svg width="40" height="20" viewBox="0 0 40 20"><path d="M 0,10 L 32,10 M 24,4 L 32,10 L 24,16" stroke="#0E9F8F" stroke-width="2.5" fill="none"/></svg>
+      </div>
+      <!-- Stage 5 -->
+      <div style="flex:1; background:var(--navy); color:#fff; padding:24px 22px; border-top:4px solid var(--gold);">
+        <div style="font-family:var(--mono); font-size:14px; color:var(--gold); letter-spacing:0.16em;">05 · BACKTEST</div>
+        <div style="font-family:var(--serif); font-size:24px; font-weight:700; color:#fff; margin-top:10px; line-height:1.2;">Run &amp; score</div>
+        <div style="font-size:17px; color:var(--slate-soft); margin-top:10px; line-height:1.45;">run_backtest() · equity curve · metrics</div>
+        <div style="font-family:var(--mono); font-size:13px; color:var(--slate-soft); margin-top:14px; letter-spacing:0.06em;">hormuz_lab/<br>backtest.py · portfolio.py</div>
+      </div>
+    </div>
+    <!-- bullets -->
+    <ul class="bullets" style="font-size:22px; margin-top:auto;">
+      <li>All data passes through a typed <span class="code">DataBundle</span> — bad schema raises immediately.</li>
+      <li><span class="code">validate_bundle()</span> checks all 8 required columns exist for every asset.</li>
+      <li><span class="code">compute_usd_returns()</span> converts local prices + FX rates to USD daily returns.</li>
+      <li><span class="code">weights.shift(1)</span> applied throughout — zero look-ahead bias by construction.</li>
+      <li>Fully deterministic: same seeds, same outputs; <span class="code">python run_sprint.py</span> reproduces everything.</li>
+    </ul>
+  </div>
+</section>
+
+<!-- ====== SLIDE 10: ROLE-LABELING PROBLEM ====== -->
+<section data-label="10 Labeling">
+  <div class="eyebrow"><span class="dot"></span>CRITICAL LABELING · 09 / 27</div>
+  <h2 class="slide-title">The most important slide: labels have to be right.</h2>
+  <div style="display:grid; grid-template-columns: 1fr 1fr; gap:36px; flex:1;">
+    <!-- BEFORE -->
+    <div style="background:#fff; padding:36px 40px; border-top:5px solid var(--coral); display:flex; flex-direction:column; gap:18px;">
+      <div style="display:flex; justify-content:space-between; align-items:baseline;">
+        <div class="eyebrow" style="font-size:18px;">BEFORE · ORIGINAL LABELS</div>
+        <span class="badge no">Mislabeled</span>
+      </div>
+      <div style="font-family:var(--serif); font-size:34px; font-weight:700; color:var(--navy); line-height:1.15;">Indian refiners tagged as oil-exposed <span style="color:var(--coral-deep);">exporters</span>.</div>
+      <div style="display:flex; flex-direction:column; gap:10px; margin-top:14px;">
+        <div style="display:flex; justify-content:space-between; font-family:var(--mono); font-size:19px; padding:14px 18px; background:rgba(248,113,113,0.12);"><span>BPCL.NS · Bharat Petroleum</span><span style="color:var(--coral-deep); font-weight:600;">EXPORTER ✗</span></div>
+        <div style="display:flex; justify-content:space-between; font-family:var(--mono); font-size:19px; padding:14px 18px; background:rgba(248,113,113,0.12);"><span>IOC.NS · Indian Oil Corp</span><span style="color:var(--coral-deep); font-weight:600;">EXPORTER ✗</span></div>
+        <div style="display:flex; justify-content:space-between; font-family:var(--mono); font-size:19px; padding:14px 18px; background:rgba(248,113,113,0.12);"><span>JP / KR refiners</span><span style="color:var(--coral-deep); font-weight:600;">EXPORTER ✗</span></div>
+      </div>
+      <div style="font-size:20px; color:var(--slate); line-height:1.5; margin-top:6px;">Refiners are actually <strong style="color:var(--navy);">margin-squeeze importers</strong> — hurt by crude spikes.</div>
+    </div>
+    <!-- AFTER -->
+    <div style="background:#fff; padding:36px 40px; border-top:5px solid var(--teal); display:flex; flex-direction:column; gap:18px;">
+      <div style="display:flex; justify-content:space-between; align-items:baseline;">
+        <div class="eyebrow" style="font-size:18px;">AFTER · CORRECTED</div>
+        <span class="badge ok">Re-tagged</span>
+      </div>
+      <div style="font-family:var(--serif); font-size:34px; font-weight:700; color:var(--navy); line-height:1.15;">Re-tagged as oil-exposed <span style="color:var(--teal-deep);">importers</span>.</div>
+      <div style="display:flex; flex-direction:column; gap:10px; margin-top:14px;">
+        <div style="display:flex; justify-content:space-between; font-family:var(--mono); font-size:19px; padding:14px 18px; background:rgba(45,212,191,0.14);"><span>BPCL.NS · Bharat Petroleum</span><span style="color:var(--teal-deep); font-weight:600;">IMPORTER ✓</span></div>
+        <div style="display:flex; justify-content:space-between; font-family:var(--mono); font-size:19px; padding:14px 18px; background:rgba(45,212,191,0.14);"><span>IOC.NS · Indian Oil Corp</span><span style="color:var(--teal-deep); font-weight:600;">IMPORTER ✓</span></div>
+        <div style="display:flex; justify-content:space-between; font-family:var(--mono); font-size:19px; padding:14px 18px; background:rgba(45,212,191,0.14);"><span>JP / KR refiners</span><span style="color:var(--teal-deep); font-weight:600;">IMPORTER ✓</span></div>
+      </div>
+      <div style="font-size:20px; color:var(--slate); line-height:1.5; margin-top:6px;">Simple model (M1/M2) uses only the role tag — robust to the original error.</div>
+    </div>
+    <!-- Performance impact table spanning -->
+    <div style="grid-column: span 2; background:var(--navy); color:#fff; padding:32px 44px; display:flex; align-items:center; gap:48px;">
+      <div style="flex:1;">
+        <div class="eyebrow" style="color:var(--teal); font-size:18px;">PERFORMANCE CONSEQUENCE</div>
+        <div style="font-family:var(--serif); font-size:30px; font-weight:700; line-height:1.2; margin-top:14px;">The complex v2 signal amplified the labeling error. The simple labels-only model didn't.</div>
+      </div>
+      <table style="border-collapse:collapse; font-size:20px; min-width:560px;">
+        <thead>
+          <tr><th></th><th style="text-align:right; padding:10px 18px; color:var(--slate-soft); font-family:var(--mono); font-size:15px; letter-spacing:0.1em;">ORIGINAL</th><th style="text-align:right; padding:10px 18px; color:var(--teal); font-family:var(--mono); font-size:15px; letter-spacing:0.1em;">CORRECTED</th></tr>
+        </thead>
+        <tbody>
+          <tr><td style="padding:10px 18px; color:var(--slate-soft);">Exp−Imp spread (test)</td><td style="padding:10px 18px; text-align:right; font-family:var(--mono);"><span class="note-input">[NEEDS INPUT]</span></td><td style="padding:10px 18px; text-align:right; font-family:var(--mono); color:var(--teal); font-weight:600;">+14.2%</td></tr>
+          <tr style="border-top:1px solid #2a3a52;"><td style="padding:10px 18px; color:var(--slate-soft);">M5 v2 Sharpe (test)</td><td style="padding:10px 18px; text-align:right; font-family:var(--mono); color:var(--coral); font-weight:600;">−2.60</td><td style="padding:10px 18px; text-align:right; font-family:var(--mono);"><span class="note-input">[NEEDS INPUT]</span></td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+</section>
+<!-- ====== SLIDE 11: FEATURE ENGINEERING I ====== -->
+<section data-label="11 Features Panel">
+  <div class="eyebrow"><span class="dot"></span>FEATURES I · 10 / 27</div>
+  <h2 class="slide-title">12 features, all built from the same thesis.</h2>
+  <div style="display:grid; grid-template-columns: 2.2fr 1fr; gap:40px; flex:1;">
+    <div>
+      <table class="data">
+        <thead>
+          <tr><th>Feature</th><th>Computation</th><th style="text-align:right;">Weight</th></tr>
+        </thead>
+        <tbody>
+          <tr class="win"><td>landed</td><td style="font-family:var(--mono); font-size:18px;">brent_wti + brent_momentum + congestion + quality + depletion</td><td style="text-align:right;" class="num-pos">1.0</td></tr>
+          <tr class="win"><td>depletion</td><td style="font-family:var(--mono); font-size:18px;">max(0, days_since_closure − transit − buffer) / 30</td><td style="text-align:right;" class="num-pos">1.0</td></tr>
+          <tr><td>congestion</td><td style="font-family:var(--mono); font-size:18px;">transit_gap_z + 0.5×idling_z + war_risk_z + freight_z</td><td style="text-align:right;" class="num-pos">0.8</td></tr>
+          <tr><td>brent_wti</td><td style="font-family:var(--mono); font-size:18px;">(Brent − WTI) / WTI, scaled by exposure</td><td style="text-align:right;" class="num-pos">0.6</td></tr>
+          <tr><td>incident</td><td style="font-family:var(--mono); font-size:18px;">GDELT z-score spike &gt; 1.5σ (14-day rolling)</td><td style="text-align:right;" class="num-pos">0.6</td></tr>
+          <tr><td>fx_pressure</td><td style="font-family:var(--mono); font-size:18px;">−pct_change(USD/local, 5d)</td><td style="text-align:right;" class="num-pos">0.5</td></tr>
+          <tr><td>brent_momentum</td><td style="font-family:var(--mono); font-size:18px;">pct_change(Brent, 5d) × exposure</td><td style="text-align:right;" class="num-pos">0.4</td></tr>
+          <tr><td>dark</td><td style="font-family:var(--mono); font-size:18px;">dark-AIS transit indicator</td><td style="text-align:right;" class="num-pos">0.4</td></tr>
+          <tr><td>protected_relief</td><td style="font-family:var(--mono); font-size:18px;">protected convoy z-score</td><td style="text-align:right;" class="num-neg">−0.4</td></tr>
+          <tr><td>quality</td><td style="font-family:var(--mono); font-size:18px;">Brent−WTI × exposure × quality_penalty</td><td style="text-align:right;" class="num-pos">0.3</td></tr>
+          <tr><td>cpi_pressure</td><td style="font-family:var(--mono); font-size:18px;">monthly YoY CPI, forward-filled</td><td style="text-align:right;" class="num-pos">0.2</td></tr>
+          <tr><td>sentiment_relief</td><td style="font-family:var(--mono); font-size:18px;">GDELT peace news z-score</td><td style="text-align:right;" class="num-neg">−0.8</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div style="display:flex; flex-direction:column; gap:22px;">
+      <div style="background:var(--navy); color:#fff; padding:32px 32px;">
+        <div class="eyebrow" style="color:var(--teal); font-size:18px;">NORMALIZATION</div>
+        <div style="font-family:var(--serif); font-size:28px; font-weight:700; line-height:1.25; margin-top:14px;">20-day rolling z-score, then cross-sectional z-score.</div>
+        <div style="font-size:19px; color:var(--slate-soft); margin-top:14px; line-height:1.5;">"Both" mode. Prevents depletion (days) from dominating fx_pressure (percent).</div>
+      </div>
+      <div style="background:rgba(248,113,113,0.1); padding:28px 32px; border-left:4px solid var(--coral);">
+        <div class="eyebrow" style="font-size:18px; color:var(--coral-deep);">DE-ESCALATION REVERSALS</div>
+        <div style="font-size:21px; color:var(--navy); line-height:1.45; margin-top:12px;">
+          <strong>protected_relief</strong> and <strong>sentiment_relief</strong> carry negative weights — convoys forming or peace talks beginning partially reverse the thesis.
+        </div>
+      </div>
+      <div style="font-family:var(--mono); font-size:18px; color:var(--slate); line-height:1.6;">
+        Sign convention: <span style="color:var(--teal-deep); font-weight:600;">positive value = more stress</span> for that country.
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ====== SLIDE 12: DEPLETION CLOCK ====== -->
+<section data-label="12 Depletion Clock">
+  <div class="eyebrow"><span class="dot"></span>FEATURES II · 11 / 27</div>
+  <h2 class="slide-title">The depletion clock: a physical countdown per country.</h2>
+  <div style="display:grid; grid-template-columns: 1.4fr 1fr; gap:48px; flex:1;">
+    <div style="display:flex; flex-direction:column; gap:18px;">
+      <div style="background:#fff; padding:30px 30px;">
+        <div class="eyebrow" style="font-size:18px;">DAYS FROM CLOSURE (FEB 28, 2026)</div>
+        <svg viewBox="0 0 760 320" style="width:100%; height:280px; margin-top:14px;">
+          <line x1="60" y1="20" x2="60" y2="300" stroke="#F87171" stroke-width="2" stroke-dasharray="3 3"/>
+          <text x="60" y="14" fill="#C44545" font-family="JetBrains Mono, monospace" font-size="11" text-anchor="middle">CLOSURE</text>
+          <text x="60" y="320" fill="#718096" font-family="JetBrains Mono, monospace" font-size="11" text-anchor="middle">DAY 0</text>
+          <text x="220" y="320" fill="#718096" font-family="JetBrains Mono, monospace" font-size="11" text-anchor="middle">DAY 20</text>
+          <text x="380" y="320" fill="#718096" font-family="JetBrains Mono, monospace" font-size="11" text-anchor="middle">DAY 40</text>
+          <text x="540" y="320" fill="#718096" font-family="JetBrains Mono, monospace" font-size="11" text-anchor="middle">DAY 60</text>
+          <text x="700" y="320" fill="#718096" font-family="JetBrains Mono, monospace" font-size="11" text-anchor="middle">DAY 80</text>
+          <g><text x="50" y="50" fill="#0D1B2A" font-family="Inter, sans-serif" font-size="15" font-weight="600" text-anchor="end">India</text>
+            <rect x="60" y="38" width="72" height="24" fill="#CBD5E0"/>
+            <rect x="132" y="38" width="80" height="24" fill="#F87171" opacity="0.6"/>
+            <rect x="212" y="38" width="540" height="24" fill="#C44545"/>
+            <text x="745" y="55" fill="#fff" font-family="JetBrains Mono, monospace" font-size="11" text-anchor="end">CLOCK ACTIVE</text></g>
+          <g><text x="50" y="100" fill="#0D1B2A" font-family="Inter, sans-serif" font-size="15" font-weight="600" text-anchor="end">Japan</text>
+            <rect x="60" y="88" width="144" height="24" fill="#CBD5E0"/>
+            <rect x="204" y="88" width="144" height="24" fill="#F87171" opacity="0.6"/>
+            <rect x="348" y="88" width="404" height="24" fill="#C44545"/>
+            <text x="745" y="105" fill="#fff" font-family="JetBrains Mono, monospace" font-size="11" text-anchor="end">CLOCK ACTIVE</text></g>
+          <g><text x="50" y="150" fill="#0D1B2A" font-family="Inter, sans-serif" font-size="15" font-weight="600" text-anchor="end">Singapore</text>
+            <rect x="60" y="138" width="80" height="24" fill="#CBD5E0"/>
+            <rect x="140" y="138" width="80" height="24" fill="#F87171" opacity="0.6"/>
+            <rect x="220" y="138" width="532" height="24" fill="#C44545"/></g>
+          <g><text x="50" y="200" fill="#0D1B2A" font-family="Inter, sans-serif" font-size="15" font-weight="600" text-anchor="end">Germany</text>
+            <rect x="60" y="188" width="192" height="24" fill="#CBD5E0"/>
+            <rect x="252" y="188" width="208" height="24" fill="#F87171" opacity="0.6"/>
+            <rect x="460" y="188" width="292" height="24" fill="#C44545"/></g>
+          <g><text x="50" y="250" fill="#0D1B2A" font-family="Inter, sans-serif" font-size="15" font-weight="600" text-anchor="end">Canada</text>
+            <rect x="60" y="238" width="240" height="24" fill="#CBD5E0"/>
+            <rect x="300" y="238" width="220" height="24" fill="#F87171" opacity="0.6"/>
+            <rect x="520" y="238" width="232" height="24" fill="#2DD4BF"/>
+            <text x="745" y="255" fill="#0D1B2A" font-family="JetBrains Mono, monospace" font-size="11" text-anchor="end">EXPORTER · FLIPPED</text></g>
+        </svg>
+        <div style="display:flex; gap:24px; margin-top:8px; font-family:var(--mono); font-size:14px; color:var(--slate);">
+          <div style="display:flex; align-items:center; gap:8px;"><span style="width:18px; height:14px; background:#CBD5E0; display:inline-block;"></span>SHIPS IN TRANSIT</div>
+          <div style="display:flex; align-items:center; gap:8px;"><span style="width:18px; height:14px; background:#F87171; opacity:0.6; display:inline-block;"></span>BUFFER DEPLETING</div>
+          <div style="display:flex; align-items:center; gap:8px;"><span style="width:18px; height:14px; background:#C44545; display:inline-block;"></span>CLOCK ACTIVE</div>
+        </div>
+      </div>
+    </div>
+    <div style="display:flex; flex-direction:column; gap:24px;">
+      <div style="background:var(--navy); color:#fff; padding:28px 32px;">
+        <div class="eyebrow" style="color:var(--teal); font-size:18px;">FORMULA</div>
+        <div style="font-family:var(--mono); font-size:18px; line-height:1.6; margin-top:14px;">
+          depletion_clock(t) =<br>
+          &nbsp;&nbsp;<span style="color:var(--teal);">max(0,</span><br>
+          &nbsp;&nbsp;&nbsp;&nbsp;days_since_closure(t)<br>
+          &nbsp;&nbsp;&nbsp;&nbsp;− transit_days<br>
+          &nbsp;&nbsp;&nbsp;&nbsp;− buffer_days × multiplier<br>
+          &nbsp;&nbsp;<span style="color:var(--teal);">)</span>
+        </div>
+      </div>
+      <table class="data" style="font-size:18px;">
+        <thead>
+          <tr><th>Country</th><th style="text-align:right;">Transit</th><th style="text-align:right;">Buffer</th><th style="text-align:right;">Activates</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>India</td><td class="num-neu" style="text-align:right;">9</td><td class="num-neu" style="text-align:right;">10</td><td class="num-pos" style="text-align:right;">D19</td></tr>
+          <tr><td>Japan</td><td class="num-neu" style="text-align:right;">18</td><td class="num-neu" style="text-align:right;">18</td><td class="num-pos" style="text-align:right;">D36</td></tr>
+          <tr><td>Singapore</td><td class="num-neu" style="text-align:right;">10</td><td class="num-neu" style="text-align:right;">~10</td><td class="num-pos" style="text-align:right;">~D20</td></tr>
+          <tr><td>Germany</td><td class="num-neu" style="text-align:right;">24</td><td class="num-neu" style="text-align:right;">26</td><td class="num-pos" style="text-align:right;">D50</td></tr>
+          <tr><td>Canada</td><td class="num-neu" style="text-align:right;">30</td><td class="num-neu" style="text-align:right;">35</td><td class="num-pos" style="text-align:right;">D65</td></tr>
+        </tbody>
+      </table>
+      <div style="font-size:18px; color:var(--slate); line-height:1.5;">
+        Once active, <span class="code">depletion_scaled = clock_value / 30</span> — unit range.
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ====== SLIDE 13: NESTED MODELS ====== -->
+<section data-label="13 Nested Models">
+  <div class="eyebrow"><span class="dot"></span>MODEL ARCHITECTURE · 12 / 27</div>
+  <h2 class="slide-title">Six models, one signal change at a time.</h2>
+  <div style="display:grid; grid-template-columns: 1.1fr 1fr; gap:50px; flex:1;">
+    <div style="display:flex; flex-direction:column-reverse; gap:8px; justify-content:flex-end;">
+      <div style="background:var(--slate); color:#fff; padding:18px 24px; display:flex; justify-content:space-between; align-items:center;">
+        <div><span style="font-family:var(--mono); font-size:18px; opacity:0.7;">M0</span>&nbsp;&nbsp;<span style="font-family:var(--serif); font-size:24px; font-weight:600;">SPY long-only</span></div>
+        <div style="font-family:var(--mono); font-size:15px; opacity:0.8; letter-spacing:0.1em;">BENCHMARK</div>
+      </div>
+      <div style="background:rgba(45,212,191,0.45); color:var(--navy); padding:18px 24px; display:flex; justify-content:space-between; align-items:center; margin-left:24px;">
+        <div><span style="font-family:var(--mono); font-size:18px;">M1</span>&nbsp;&nbsp;<span style="font-family:var(--serif); font-size:24px; font-weight:600;">+ binary role label</span></div>
+      </div>
+      <div style="background:rgba(45,212,191,0.65); color:var(--navy); padding:18px 24px; display:flex; justify-content:space-between; align-items:center; margin-left:48px;">
+        <div><span style="font-family:var(--mono); font-size:18px;">M2</span>&nbsp;&nbsp;<span style="font-family:var(--serif); font-size:24px; font-weight:600;">+ × oil_beta weight</span></div>
+      </div>
+      <div style="background:var(--teal); color:var(--navy); padding:24px 28px; display:flex; justify-content:space-between; align-items:center; margin-left:72px; box-shadow: 0 8px 20px rgba(45,212,191,0.25);">
+        <div><span style="font-family:var(--mono); font-size:18px; font-weight:600;">M3</span>&nbsp;&nbsp;<span style="font-family:var(--serif); font-size:28px; font-weight:700;">+ Brent 5d momentum</span></div>
+        <div style="font-family:var(--mono); font-size:15px; font-weight:600; letter-spacing:0.1em;">★ WINNER</div>
+      </div>
+      <div style="background:rgba(248,113,113,0.4); color:var(--navy); padding:18px 24px; display:flex; justify-content:space-between; align-items:center; margin-left:96px;">
+        <div><span style="font-family:var(--mono); font-size:18px;">M4</span>&nbsp;&nbsp;<span style="font-family:var(--serif); font-size:24px; font-weight:600;">+ PortWatch transit_gap</span></div>
+        <div style="font-family:var(--mono); font-size:14px; color:var(--coral-deep); font-weight:600; letter-spacing:0.1em;">H1 FAILED</div>
+      </div>
+      <div style="background:var(--coral-deep); color:#fff; padding:18px 24px; display:flex; justify-content:space-between; align-items:center; margin-left:120px;">
+        <div><span style="font-family:var(--mono); font-size:18px; opacity:0.85;">M5</span>&nbsp;&nbsp;<span style="font-family:var(--serif); font-size:24px; font-weight:600;">+ full v2 depletion clock</span></div>
+        <div style="font-family:var(--mono); font-size:14px; opacity:0.9; letter-spacing:0.1em;">HARMFUL</div>
+      </div>
+    </div>
+    <div style="display:flex; flex-direction:column; gap:30px;">
+      <div style="background:var(--navy); color:#fff; padding:38px 40px;">
+        <div class="eyebrow" style="color:var(--teal); font-size:18px;">KEY DESIGN PRINCIPLE</div>
+        <div style="font-family:var(--serif); font-size:34px; font-weight:700; line-height:1.25; margin-top:18px;">
+          Same portfolio engine. Same backtest engine. Same transaction costs. <span style="color:var(--teal);">Only the signal changes.</span>
+        </div>
+      </div>
+      <ul class="bullets" style="font-size:21px;">
+        <li><strong>M0</strong> — SPY long-only benchmark.</li>
+        <li><strong>M1</strong> — equal-weight long exporters, short importers, daily rebalance.</li>
+        <li><strong>M2</strong> — weight each stock by signed oil_beta.</li>
+        <li><strong>M3</strong> — M2 + 5-day Brent momentum tilt.</li>
+        <li><strong>M4</strong> — M3 + PortWatch transit_gap tilt.</li>
+        <li><strong>M5</strong> — full handcrafted v2 signal, 12 weighted feature panels.</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<!-- ====== SLIDE 14: PRE-REGISTRATION ====== -->
+<section data-label="14 Pre-Registration">
+  <div class="eyebrow"><span class="dot"></span>PROTOCOL · 13 / 27</div>
+  <h2 class="slide-title">The anti-overfitting protocol, locked before any OOS result.</h2>
+  <div style="display:flex; flex-direction:column; gap:36px; flex:1;">
+    <div style="background:#fff; padding:34px 40px;">
+      <div class="eyebrow" style="font-size:18px;">3-WINDOW SPLIT</div>
+      <div style="display:flex; margin-top:38px; height:120px; align-items:stretch; position:relative;">
+        <div style="flex:8.4; background:var(--navy); color:#fff; padding:22px 26px; display:flex; flex-direction:column; justify-content:space-between;">
+          <div style="display:flex; justify-content:space-between;">
+            <span style="font-family:var(--mono); font-size:14px; color:var(--teal); letter-spacing:0.16em;">TRAINING</span>
+            <span style="font-family:var(--mono); font-size:14px; color:var(--slate-soft); letter-spacing:0.06em;">289 DAYS · PRE-CRISIS</span>
+          </div>
+          <div style="font-family:var(--serif); font-size:24px; font-weight:600;">Jan 2, 2025 — Feb 27, 2026</div>
+        </div>
+        <div style="flex:1.6; background:var(--teal); color:var(--navy); padding:22px 24px; display:flex; flex-direction:column; justify-content:space-between;">
+          <div style="display:flex; justify-content:space-between;">
+            <span style="font-family:var(--mono); font-size:14px; color:var(--navy); letter-spacing:0.16em; font-weight:600;">TEST</span>
+            <span style="font-family:var(--mono); font-size:13px; color:var(--navy); letter-spacing:0.06em;">44 DAYS · CRISIS</span>
+          </div>
+          <div style="font-family:var(--serif); font-size:21px; font-weight:600;">Mar 2 — May 1, 2026</div>
+        </div>
+        <div style="flex:0.6; background:var(--gold); color:var(--navy); padding:22px 18px; display:flex; flex-direction:column; justify-content:space-between;">
+          <div style="font-family:var(--mono); font-size:12px; letter-spacing:0.12em; font-weight:600;">FWD HOLDOUT</div>
+          <div style="font-family:var(--serif); font-size:17px; font-weight:600; line-height:1.2;">May 4–15</div>
+        </div>
+        <div style="position:absolute; left:78%; top:-14px; bottom:-14px; width:0; border-left:2px dashed var(--coral);"></div>
+        <div style="position:absolute; left:78%; top:-32px; transform:translateX(-50%); font-family:var(--mono); font-size:13px; color:var(--coral-deep); letter-spacing:0.1em; white-space:nowrap;">CRISIS START · FEB 28, 2026</div>
+      </div>
+      <div style="margin-top:22px; padding:14px 18px; background:rgba(212,162,76,0.12); font-family:var(--mono); font-size:18px; color:#8a6420; line-height:1.4;">
+        ⚠ FORWARD HOLDOUT WAS NEVER TOUCHED DURING MODEL SELECTION.
+      </div>
+    </div>
+    <div style="background:var(--navy); color:#fff; padding:36px 44px;">
+      <div style="display:flex; justify-content:space-between; align-items:baseline;">
+        <div class="eyebrow" style="color:var(--coral); font-size:18px;">WHAT I COMMITTED TO NOT DO</div>
+        <div style="font-family:var(--mono); font-size:18px; color:var(--slate-soft);">from <span style="color:var(--teal);">00_protocol.md</span>, locked before results</div>
+      </div>
+      <div style="display:grid; grid-template-columns: 1fr 1fr; gap:14px 48px; margin-top:24px; font-size:22px; color:#fff; line-height:1.5;">
+        <div><span style="color:var(--coral); font-weight:700; margin-right:14px;">✗</span>Look at forward holdout before locking parameter selection.</div>
+        <div><span style="color:var(--coral); font-weight:700; margin-right:14px;">✗</span>Pick the best mode after the fact.</div>
+        <div><span style="color:var(--coral); font-weight:700; margin-right:14px;">✗</span>Run more than 50 search iterations.</div>
+        <div><span style="color:var(--coral); font-weight:700; margin-right:14px;">✗</span>Add features after seeing results to chase Sharpe.</div>
+        <div><span style="color:var(--coral); font-weight:700; margin-right:14px;">✗</span>Cherry-pick cost assumptions.</div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ====== SLIDE 15: BACKTEST FRAMEWORK ====== -->
+<section data-label="15 Backtest Framework">
+  <div class="eyebrow"><span class="dot"></span>FRAMEWORK · 14 / 27</div>
+  <h2 class="slide-title">Realistic costs, strict neutrality, zero look-ahead.</h2>
+  <div style="display:grid; grid-template-columns: 1fr 1fr 1fr; gap:30px; flex:1;">
+    <div style="background:#fff; padding:34px 36px; display:flex; flex-direction:column;">
+      <div class="eyebrow" style="font-size:18px;">01 · TRANSACTION COSTS</div>
+      <div style="font-family:var(--serif); font-size:32px; font-weight:700; color:var(--navy); margin-top:14px; line-height:1.2;">Cost stack</div>
+      <div style="margin-top:24px; display:flex; flex-direction:column; gap:14px;">
+        <div style="display:flex; justify-content:space-between; align-items:baseline; padding-bottom:12px; border-bottom:1px solid var(--line);">
+          <div style="font-size:19px; color:var(--slate);">Half bid-ask spread</div>
+          <div style="font-family:var(--mono); font-size:24px; color:var(--navy); font-weight:600;">15 bps</div>
+        </div>
+        <div style="display:flex; justify-content:space-between; align-items:baseline; padding-bottom:12px; border-bottom:1px solid var(--line);">
+          <div style="font-size:19px; color:var(--slate);">Commission + FX</div>
+          <div style="font-family:var(--mono); font-size:24px; color:var(--navy); font-weight:600;">3 bps</div>
+        </div>
+        <div style="display:flex; justify-content:space-between; align-items:baseline; padding-bottom:12px; border-bottom:1px solid var(--line);">
+          <div style="font-size:19px; color:var(--slate);">Borrow (annualized)</div>
+          <div style="font-family:var(--mono); font-size:24px; color:var(--coral-deep); font-weight:600;">100 bps</div>
+        </div>
+        <div style="display:flex; justify-content:space-between; align-items:baseline;">
+          <div style="font-size:19px; color:var(--slate);">Slippage</div>
+          <div style="font-family:var(--mono); font-size:24px; color:var(--navy); font-weight:600;">1.0×</div>
+        </div>
+      </div>
+      <div style="margin-top:auto; padding-top:20px; font-size:18px; color:var(--slate); line-height:1.45;">Conservative for individual stocks across 10 markets.</div>
+    </div>
+    <div style="background:#fff; padding:34px 36px; display:flex; flex-direction:column;">
+      <div class="eyebrow" style="font-size:18px;">02 · PORTFOLIO RULES</div>
+      <div style="font-family:var(--serif); font-size:32px; font-weight:700; color:var(--navy); margin-top:14px; line-height:1.2;">Construction</div>
+      <ul style="list-style:none; padding:0; margin-top:24px; display:flex; flex-direction:column; gap:14px;">
+        <li style="font-size:20px; color:var(--navy); line-height:1.5; padding-left:24px; position:relative;"><span style="position:absolute; left:0; top:14px; width:14px; height:2px; background:var(--teal);"></span>Dollar neutral enforced <em>after</em> max-weight clipping.</li>
+        <li style="font-size:20px; color:var(--navy); line-height:1.5; padding-left:24px; position:relative;"><span style="position:absolute; left:0; top:14px; width:14px; height:2px; background:var(--teal);"></span>Max individual weight: <strong style="font-family:var(--mono);">25%</strong>.</li>
+        <li style="font-size:20px; color:var(--navy); line-height:1.5; padding-left:24px; position:relative;"><span style="position:absolute; left:0; top:14px; width:14px; height:2px; background:var(--teal);"></span>Gross leverage: <strong style="font-family:var(--mono);">1.0–1.2×</strong>.</li>
+        <li style="font-size:20px; color:var(--navy); line-height:1.5; padding-left:24px; position:relative;"><span style="position:absolute; left:0; top:14px; width:14px; height:2px; background:var(--teal);"></span>Rebalance: <strong style="font-family:var(--mono);">1–5 days</strong> per config.</li>
+        <li style="font-size:20px; color:var(--navy); line-height:1.5; padding-left:24px; position:relative;"><span style="position:absolute; left:0; top:14px; width:14px; height:2px; background:var(--teal);"></span>Weights lag: <span class="code">weights.shift(1)</span>.</li>
+      </ul>
+    </div>
+    <div style="background:var(--navy); color:#fff; padding:34px 36px; display:flex; flex-direction:column;">
+      <div class="eyebrow" style="color:var(--teal); font-size:18px;">03 · LOOK-AHEAD CONTROLS</div>
+      <div style="font-family:var(--serif); font-size:32px; font-weight:700; color:#fff; margin-top:14px; line-height:1.2;">Zero peek</div>
+      <ul style="list-style:none; padding:0; margin-top:24px; display:flex; flex-direction:column; gap:18px;">
+        <li style="font-size:20px; color:var(--slate-soft); line-height:1.5; padding-left:24px; position:relative;"><span style="position:absolute; left:0; top:14px; width:14px; height:2px; background:var(--teal);"></span>No future prices in any feature computation.</li>
+        <li style="font-size:20px; color:var(--slate-soft); line-height:1.5; padding-left:24px; position:relative;"><span style="position:absolute; left:0; top:14px; width:14px; height:2px; background:var(--teal);"></span><span class="code" style="background:#000;">make_forward_return_target()</span> shifts targets by horizon.</li>
+        <li style="font-size:20px; color:var(--slate-soft); line-height:1.5; padding-left:24px; position:relative;"><span style="position:absolute; left:0; top:14px; width:14px; height:2px; background:var(--teal);"></span>ML expanding window: only realized horizons.</li>
+        <li style="font-size:20px; color:var(--slate-soft); line-height:1.5; padding-left:24px; position:relative;"><span style="position:absolute; left:0; top:14px; width:14px; height:2px; background:var(--teal);"></span>Signal at <span class="code" style="background:#000;">t</span> drives <span class="code" style="background:#000;">t → t+1</span>.</li>
+      </ul>
+    </div>
+  </div>
+</section>
+<!-- ====== SLIDE 16: RESULTS TABLE ====== -->
+<section data-label="16 Results Table">
+  <div class="eyebrow"><span class="dot"></span>RESULTS I · 15 / 27</div>
+  <h2 class="slide-title">The headline table: test window, 44 trading days.</h2>
+  <div style="display:flex; flex-direction:column; gap:28px; flex:1;">
+    <table class="data" style="font-size:22px;">
+      <thead>
+        <tr><th>Model</th><th>Signal</th><th style="text-align:right;">Total Return</th><th style="text-align:right;">Sharpe</th><th style="text-align:right;">Active Return</th><th style="text-align:right;">Info Ratio</th></tr>
+      </thead>
+      <tbody>
+        <tr class="bench"><td><strong>M0</strong> SPY</td><td>Benchmark</td><td style="text-align:right;" class="num-neu">+5.34%</td><td style="text-align:right;" class="num-neu">1.95</td><td style="text-align:right; color:var(--slate-2);">—</td><td style="text-align:right; color:var(--slate-2);">—</td></tr>
+        <tr><td><strong>M1</strong> Naive Labels</td><td>Binary importer/exporter</td><td style="text-align:right;" class="num-pos">+6.41%</td><td style="text-align:right;" class="num-pos">2.09</td><td style="text-align:right;" class="num-pos">+0.48%</td><td style="text-align:right;" class="num-pos">0.24</td></tr>
+        <tr><td><strong>M2</strong> Oil-Beta</td><td>Labels × oil_beta weight</td><td style="text-align:right;" class="num-pos">+7.53%</td><td style="text-align:right;" class="num-pos">2.34</td><td style="text-align:right;" class="num-pos">+1.54%</td><td style="text-align:right;" class="num-pos">0.46</td></tr>
+        <tr class="win"><td><strong>M3</strong> Labels + Brent Mom ★</td><td>M2 + 5-day Brent momentum</td><td style="text-align:right;" class="num-pos">+10.82%</td><td style="text-align:right;" class="num-pos">2.36</td><td style="text-align:right;" class="num-pos">+4.64%</td><td style="text-align:right;" class="num-pos">0.95</td></tr>
+        <tr><td><strong>M4</strong> + Maritime</td><td>M3 + PortWatch transit_gap</td><td style="text-align:right;" class="num-pos">+6.30%</td><td style="text-align:right;" class="num-pos">1.54</td><td style="text-align:right;" class="num-pos">+0.34%</td><td style="text-align:right;" class="num-pos">0.22</td></tr>
+        <tr class="lose"><td><strong>M5</strong> v2 Depletion</td><td>Full 12-feature signal</td><td style="text-align:right;">−3.48%</td><td style="text-align:right;">−2.60</td><td style="text-align:right;">−8.75%</td><td style="text-align:right;">−3.03</td></tr>
+      </tbody>
+    </table>
+    <div style="display:grid; grid-template-columns:1fr 1fr; gap:30px; margin-top:auto;">
+      <div style="background:var(--navy); color:#fff; padding:30px 36px;">
+        <div class="eyebrow" style="color:var(--teal); font-size:18px;">M3 vs SPY</div>
+        <div style="font-family:var(--serif); font-size:28px; font-weight:700; line-height:1.25; margin-top:14px;">+4.64% active return, IR 0.95 — the real headline.</div>
+      </div>
+      <div style="background:rgba(45,212,191,0.08); border-left:4px solid var(--teal); padding:24px 32px;">
+        <div class="eyebrow" style="font-size:18px;">TRAINING WINDOW NOTE</div>
+        <div style="font-size:20px; color:var(--slate); margin-top:12px; line-height:1.5;">
+          All strategy models had negative Sharpe in the 289-day pre-crisis window — expected; the thesis applies only during crisis.
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+<!-- ====== SLIDE 17: EQUITY CURVES ====== -->
+<section data-label="17 Equity Curves">
+  <div class="eyebrow"><span class="dot"></span>RESULTS II · 16 / 27</div>
+  <h2 class="slide-title">Seeing the divergence — equity curves, all models.</h2>
+  <div style="background:#fff; padding:36px 40px; flex:1; display:flex; flex-direction:column;">
+    <div style="display:flex; justify-content:space-between; align-items:center;">
+      <div class="eyebrow" style="font-size:18px;">CUMULATIVE EQUITY · JAN 2025 → MAY 2026</div>
+      <div style="display:flex; gap:24px; font-family:var(--mono); font-size:15px; letter-spacing:0.08em;">
+        <div style="display:flex; align-items:center; gap:8px;"><span style="width:20px; height:3px; background:#4A5568;"></span>SPY (M0)</div>
+        <div style="display:flex; align-items:center; gap:8px;"><span style="width:20px; height:3px; background:#A0E9DF;"></span>M1</div>
+        <div style="display:flex; align-items:center; gap:8px;"><span style="width:20px; height:3px; background:#5DDBC8;"></span>M2</div>
+        <div style="display:flex; align-items:center; gap:8px;"><span style="width:20px; height:4px; background:#0E9F8F;"></span>M3 ★</div>
+        <div style="display:flex; align-items:center; gap:8px;"><span style="width:20px; height:3px; background:#F87171;"></span>M4</div>
+        <div style="display:flex; align-items:center; gap:8px;"><span style="width:20px; height:3px; background:#8a1f1f;"></span>M5</div>
+      </div>
+    </div>
+    <svg viewBox="0 0 1700 600" preserveAspectRatio="none" style="width:100%; height:100%; margin-top:14px;">
+      <!-- axes -->
+      <line x1="80" y1="540" x2="1680" y2="540" stroke="#CBD5E0" stroke-width="1"/>
+      <line x1="80" y1="40" x2="80" y2="540" stroke="#CBD5E0" stroke-width="1"/>
+      <!-- y axis labels -->
+      <text x="68" y="544" fill="#718096" font-family="JetBrains Mono, monospace" font-size="14" text-anchor="end">0.92</text>
+      <line x1="76" y1="540" x2="80" y2="540" stroke="#718096"/>
+      <text x="68" y="464" fill="#718096" font-family="JetBrains Mono, monospace" font-size="14" text-anchor="end">0.96</text>
+      <line x1="76" y1="460" x2="80" y2="460" stroke="#718096"/>
+      <text x="68" y="384" fill="#718096" font-family="JetBrains Mono, monospace" font-size="14" text-anchor="end">1.00</text>
+      <line x1="76" y1="380" x2="1680" y2="380" stroke="#CBD5E0" stroke-dasharray="2 4"/>
+      <text x="68" y="304" fill="#718096" font-family="JetBrains Mono, monospace" font-size="14" text-anchor="end">1.04</text>
+      <line x1="76" y1="300" x2="80" y2="300" stroke="#718096"/>
+      <text x="68" y="224" fill="#718096" font-family="JetBrains Mono, monospace" font-size="14" text-anchor="end">1.08</text>
+      <line x1="76" y1="220" x2="80" y2="220" stroke="#718096"/>
+      <text x="68" y="144" fill="#718096" font-family="JetBrains Mono, monospace" font-size="14" text-anchor="end">1.12</text>
+      <line x1="76" y1="140" x2="80" y2="140" stroke="#718096"/>
+      <!-- crisis marker -->
+      <line x1="1280" y1="30" x2="1280" y2="540" stroke="#F87171" stroke-width="2" stroke-dasharray="6 6"/>
+      <text x="1290" y="48" fill="#C44545" font-family="JetBrains Mono, monospace" font-size="14" letter-spacing="1">CRISIS · FEB 28, 2026</text>
+      <text x="1290" y="68" fill="#C44545" font-family="Inter, sans-serif" font-size="13" font-style="italic">transit_gap rises · Brent spikes</text>
+      <!-- holdout marker -->
+      <line x1="1610" y1="30" x2="1610" y2="540" stroke="#D4A24C" stroke-width="2" stroke-dasharray="6 6"/>
+      <text x="1605" y="48" fill="#8a6420" font-family="JetBrains Mono, monospace" font-size="13" text-anchor="end" letter-spacing="1">FWD · MAY 4</text>
+      <!-- SPY -->
+      <path d="M 80,380 L 200,378 L 320,382 L 440,380 L 560,379 L 680,381 L 800,378 L 920,380 L 1040,383 L 1160,381 L 1280,380 L 1370,360 L 1450,330 L 1530,310 L 1600,272 L 1680,265" stroke="#4A5568" stroke-width="2.5" stroke-dasharray="6 4" fill="none"/>
+      <!-- M1 -->
+      <path d="M 80,380 L 200,384 L 320,378 L 440,384 L 560,382 L 680,380 L 800,386 L 920,378 L 1040,384 L 1160,382 L 1280,380 L 1370,366 L 1450,348 L 1530,330 L 1600,302 L 1680,295" stroke="#A0E9DF" stroke-width="2.5" fill="none"/>
+      <!-- M2 -->
+      <path d="M 80,380 L 200,382 L 320,386 L 440,378 L 560,384 L 680,380 L 800,378 L 920,384 L 1040,382 L 1160,378 L 1280,380 L 1370,358 L 1450,330 L 1530,302 L 1600,278 L 1680,266" stroke="#5DDBC8" stroke-width="2.5" fill="none"/>
+      <!-- M3 winner -->
+      <path d="M 80,380 L 200,388 L 320,382 L 440,378 L 560,386 L 680,382 L 800,380 L 920,376 L 1040,386 L 1160,382 L 1280,380 L 1370,338 L 1450,288 L 1530,230 L 1600,170 L 1680,145" stroke="#0E9F8F" stroke-width="5" fill="none"/>
+      <!-- M3 endpoint marker -->
+      <circle cx="1680" cy="145" r="6" fill="#0E9F8F"/>
+      <text x="1670" y="125" fill="#0E9F8F" font-family="Inter, sans-serif" font-size="16" font-weight="700" text-anchor="end">M3 · +10.8% / Sharpe 2.36</text>
+      <!-- M4 -->
+      <path d="M 80,380 L 200,386 L 320,378 L 440,384 L 560,380 L 680,388 L 800,382 L 920,378 L 1040,384 L 1160,386 L 1280,380 L 1370,368 L 1450,346 L 1530,326 L 1600,304 L 1680,298" stroke="#F87171" stroke-width="2.8" fill="none"/>
+      <!-- M5 loser -->
+      <path d="M 80,380 L 200,378 L 320,384 L 440,386 L 560,378 L 680,384 L 800,386 L 920,380 L 1040,384 L 1160,378 L 1280,380 L 1370,408 L 1450,440 L 1530,478 L 1600,500 L 1680,510" stroke="#8a1f1f" stroke-width="3.2" fill="none"/>
+      <circle cx="1680" cy="510" r="6" fill="#8a1f1f"/>
+      <text x="1670" y="534" fill="#8a1f1f" font-family="Inter, sans-serif" font-size="16" font-weight="700" text-anchor="end">M5 · −3.5% / Sharpe −2.60</text>
+      <!-- x labels -->
+      <text x="80" y="568" fill="#718096" font-family="JetBrains Mono, monospace" font-size="13">JAN '25</text>
+      <text x="440" y="568" fill="#718096" font-family="JetBrains Mono, monospace" font-size="13" text-anchor="middle">JUL '25</text>
+      <text x="800" y="568" fill="#718096" font-family="JetBrains Mono, monospace" font-size="13" text-anchor="middle">JAN '26</text>
+      <text x="1160" y="568" fill="#718096" font-family="JetBrains Mono, monospace" font-size="13" text-anchor="middle">MAR '26</text>
+      <text x="1680" y="568" fill="#718096" font-family="JetBrains Mono, monospace" font-size="13" text-anchor="end">MAY '26</text>
+    </svg>
+  </div>
+</section>
+
+<!-- ====== SLIDE 18: ATTRIBUTION ====== -->
+<section data-label="18 Attribution">
+  <div class="eyebrow"><span class="dot"></span>ATTRIBUTION · 17 / 27</div>
+  <h2 class="slide-title">Who actually won and lost? The ground truth.</h2>
+  <div style="display:grid; grid-template-columns: 1fr 1fr; gap:36px; flex:1;">
+    <!-- By role -->
+    <div style="background:#fff; padding:32px 36px; display:flex; flex-direction:column;">
+      <div class="eyebrow" style="font-size:18px;">BY ROLE · 44-DAY TEST WINDOW</div>
+      <svg viewBox="0 0 560 360" style="width:100%; height:300px; margin-top:16px;">
+        <line x1="180" y1="20" x2="180" y2="320" stroke="#CBD5E0" stroke-width="1"/>
+        <line x1="180" y1="170" x2="540" y2="170" stroke="#718096" stroke-width="0.7" stroke-dasharray="3 3"/>
+        <!-- bars -->
+        <rect x="200" y="35" width="290" height="60" fill="#2DD4BF"/>
+        <text x="190" y="72" fill="#0D1B2A" font-family="Inter, sans-serif" font-size="18" font-weight="600" text-anchor="end">Exporters</text>
+        <text x="500" y="72" fill="#0E9F8F" font-family="JetBrains Mono, monospace" font-size="24" font-weight="700">+13.7%</text>
+        <rect x="180" y="155" width="40" height="60" fill="#F87171" opacity="0.7"/>
+        <text x="170" y="192" fill="#0D1B2A" font-family="Inter, sans-serif" font-size="18" font-weight="600" text-anchor="end">Importers</text>
+        <text x="230" y="192" fill="#C44545" font-family="JetBrains Mono, monospace" font-size="24" font-weight="700">−0.8%</text>
+        <rect x="100" y="245" width="80" height="60" fill="#4A5568"/>
+        <text x="90" y="282" fill="#0D1B2A" font-family="Inter, sans-serif" font-size="18" font-weight="600" text-anchor="end">Neutrals</text>
+        <text x="190" y="282" fill="#4A5568" font-family="JetBrains Mono, monospace" font-size="24" font-weight="700">−4.2%</text>
+      </svg>
+      <div style="font-family:var(--serif); font-size:34px; font-weight:700; color:var(--navy); margin-top:auto; line-height:1.15;">+14% spread, label-level.</div>
+    </div>
+    <!-- By sleeve -->
+    <div style="background:#fff; padding:32px 36px; display:flex; flex-direction:column;">
+      <div class="eyebrow" style="font-size:18px;">BY SLEEVE · WITHIN-COUNTRY</div>
+      <svg viewBox="0 0 560 360" style="width:100%; height:300px; margin-top:16px;">
+        <line x1="180" y1="40" x2="180" y2="320" stroke="#CBD5E0" stroke-width="1"/>
+        <line x1="180" y1="180" x2="540" y2="180" stroke="#718096" stroke-width="0.7" stroke-dasharray="3 3"/>
+        <rect x="200" y="80" width="200" height="80" fill="#2DD4BF"/>
+        <text x="190" y="128" fill="#0D1B2A" font-family="Inter, sans-serif" font-size="20" font-weight="600" text-anchor="end">Oil-exposed</text>
+        <text x="412" y="128" fill="#0E9F8F" font-family="JetBrains Mono, monospace" font-size="30" font-weight="700">+7.1%</text>
+        <rect x="100" y="200" width="80" height="80" fill="#4A5568"/>
+        <text x="190" y="248" fill="#0D1B2A" font-family="Inter, sans-serif" font-size="20" font-weight="600" text-anchor="end">Non-oil</text>
+        <text x="200" y="248" fill="#4A5568" font-family="JetBrains Mono, monospace" font-size="30" font-weight="700">−4.2%</text>
+      </svg>
+      <div style="font-family:var(--serif); font-size:34px; font-weight:700; color:var(--navy); margin-top:auto; line-height:1.15;"><span style="color:var(--teal-deep);">+11.3%</span> within-country spread.</div>
+    </div>
+    <!-- Detail table spans -->
+    <div style="grid-column: span 2;">
+      <table class="data" style="font-size:19px;">
+        <thead>
+          <tr><th>Group</th><th style="text-align:right;">Test Return</th><th style="text-align:right;">Sharpe</th><th>Notes</th></tr>
+        </thead>
+        <tbody>
+          <tr class="exporter"><td>Exporters (26 stocks)</td><td style="text-align:right;" class="num-pos">+13.7%</td><td style="text-align:right;" class="num-pos">3.72</td><td>Australia, Brazil, Canada</td></tr>
+          <tr class="importer"><td>Importers (20 stocks)</td><td style="text-align:right;" class="num-neg">−0.8%</td><td style="text-align:right;" class="num-neu">0.01</td><td>Japan, Korea, India, Germany, UK, Singapore, Taiwan</td></tr>
+          <tr><td>Neutrals (50 stocks)</td><td style="text-align:right;" class="num-neg">−4.2%</td><td style="text-align:right;" class="num-neg">−1.17</td><td>Mixed exposure</td></tr>
+          <tr><td>Oil-exposed sleeve</td><td style="text-align:right;" class="num-pos">+7.1%</td><td style="text-align:right;" class="num-pos">2.14</td><td>Across all countries</td></tr>
+          <tr><td>Non-oil-exposed sleeve</td><td style="text-align:right;" class="num-neg">−4.2%</td><td style="text-align:right;" class="num-neg">−1.15</td><td>Confirms within-country signal</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+</section>
+
+<!-- ====== SLIDE 19: SIGN-INVERSION AUTOPSY ====== -->
+<section data-label="19 Autopsy M5">
+  <div class="eyebrow"><span class="dot"></span>POST-MORTEM · 18 / 27</div>
+  <h2 class="slide-title">Why did the sophisticated signal lose?</h2>
+  <div style="display:grid; grid-template-columns: 1.1fr 1fr; gap:36px; flex:1;">
+    <!-- Formula breakdown -->
+    <div style="background:var(--navy); color:#fff; padding:36px 40px; display:flex; flex-direction:column;">
+      <div class="eyebrow" style="color:var(--coral); font-size:18px;">THE FATAL FLAW</div>
+      <div style="font-family:var(--mono); font-size:22px; line-height:1.7; margin-top:24px;">
+        stress ∝<br>
+        &nbsp;&nbsp;<span style="color:var(--coral); background:rgba(248,113,113,0.18); padding:2px 8px;">hormuz_share</span> ×<br>
+        &nbsp;&nbsp;<span style="color:var(--teal);">oil_import_dependence</span> ×<br>
+        &nbsp;&nbsp;(brent_wti + congestion + depletion)
+      </div>
+      <div style="margin-top:36px; padding:22px 24px; background:rgba(248,113,113,0.12); border-left:3px solid var(--coral); font-size:21px; line-height:1.5;">
+        Canada's <span style="font-family:var(--mono); color:var(--coral);">hormuz_share ≈ 0.05</span> &nbsp;→&nbsp; near-zero stress<br>
+        &nbsp;&nbsp;&nbsp;&nbsp;<span style="color:var(--teal); font-family:var(--mono);">↓ exporter flip × −1</span><br>
+        &nbsp;&nbsp;&nbsp;&nbsp;<span style="color:#fff;">predicts Canada as a LOSER</span>
+      </div>
+      <div style="margin-top:auto; padding-top:24px; font-family:var(--serif); font-size:30px; font-weight:700; line-height:1.2; color:var(--coral);">Wrong: Suncor +21%.</div>
+    </div>
+    <!-- Stock-level table -->
+    <div style="display:flex; flex-direction:column; gap:24px;">
+      <table class="data" style="font-size:18px;">
+        <thead>
+          <tr><th>Stock</th><th>Model Signal</th><th style="text-align:right;">Actual</th></tr>
+        </thead>
+        <tbody>
+          <tr class="lose"><td>Suncor (SU.TO)</td><td>Short ← exporter-flipped</td><td style="text-align:right;">+21%</td></tr>
+          <tr class="lose"><td>CNQ (CNQ.TO)</td><td>Short ← exporter-flipped</td><td style="text-align:right;">+8.7%</td></tr>
+          <tr class="lose"><td>BPCL.NS (Indian refiner)</td><td>Long ← mislabeled exporter</td><td style="text-align:right;">−20%</td></tr>
+        </tbody>
+      </table>
+      <div style="background:#fff; padding:28px 32px;">
+        <div class="eyebrow" style="font-size:18px;">STRUCTURAL CAUSES</div>
+        <ol style="padding-left:22px; margin-top:14px; font-size:20px; line-height:1.5; color:var(--navy); display:flex; flex-direction:column; gap:14px;">
+          <li>Atlantic Basin exporters have hormuz_share ≈ 0.05 → exporter-flip turns biggest winners into model shorts.</li>
+          <li>Indian/Korean refiners mislabeled as oil-exposed exporters → model held long while they lost 20%.</li>
+        </ol>
+      </div>
+      <div style="background:rgba(45,212,191,0.1); padding:18px 24px; border-left:4px solid var(--teal); font-size:19px; color:var(--navy); line-height:1.4;">
+        The simple model (M1/M2) used only the corrected role tag — it was never fooled.
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ====== SLIDE 20: H1 REJECTED ====== -->
+<section data-label="20 H1 Rejected">
+  <div class="eyebrow"><span class="dot"></span>H1 REJECTED · 19 / 27</div>
+  <h2 class="slide-title">Markets move faster than ships.</h2>
+  <div style="display:grid; grid-template-columns: 1fr 1fr 1fr; gap:30px; flex:1;">
+    <!-- Timing diagram -->
+    <div style="background:#fff; padding:32px 32px; display:flex; flex-direction:column;">
+      <div class="eyebrow" style="font-size:18px;">SPEED OF SIGNAL</div>
+      <svg viewBox="0 0 400 380" style="width:100%; height:300px; margin-top:18px;">
+        <line x1="40" y1="40" x2="40" y2="360" stroke="#CBD5E0" stroke-width="1"/>
+        <text x="34" y="36" fill="#718096" font-family="JetBrains Mono, monospace" font-size="11" text-anchor="end">T=0</text>
+        <text x="34" y="180" fill="#718096" font-family="JetBrains Mono, monospace" font-size="11" text-anchor="end">+1d</text>
+        <text x="34" y="320" fill="#718096" font-family="JetBrains Mono, monospace" font-size="11" text-anchor="end">+3d</text>
+        <!-- Closure event -->
+        <circle cx="40" cy="40" r="8" fill="#F87171"/>
+        <text x="60" y="46" fill="#0D1B2A" font-family="Inter, sans-serif" font-size="14" font-weight="700">Hormuz closure</text>
+        <!-- Brent jump (fast) -->
+        <line x1="40" y1="50" x2="40" y2="70" stroke="#2DD4BF" stroke-width="3"/>
+        <circle cx="40" cy="76" r="8" fill="#2DD4BF"/>
+        <text x="60" y="82" fill="#0E9F8F" font-family="Inter, sans-serif" font-size="13" font-weight="600">Brent jumps · hours</text>
+        <!-- PortWatch lag -->
+        <line x1="40" y1="85" x2="40" y2="260" stroke="#CBD5E0" stroke-width="3" stroke-dasharray="4 4"/>
+        <circle cx="40" cy="270" r="8" fill="#4A5568"/>
+        <text x="60" y="276" fill="#4A5568" font-family="Inter, sans-serif" font-size="13" font-weight="600">transit_gap rises · 1–3 d</text>
+        <!-- bottom message -->
+        <text x="40" y="356" fill="#C44545" font-family="Inter, sans-serif" font-size="13" font-style="italic">Price discovery beats physical data.</text>
+      </svg>
+    </div>
+    <!-- Bar comparison -->
+    <div style="background:#fff; padding:32px 32px; display:flex; flex-direction:column;">
+      <div class="eyebrow" style="font-size:18px;">M3 vs M4 · TEST</div>
+      <div style="display:flex; flex-direction:column; gap:22px; margin-top:24px;">
+        <div>
+          <div style="display:flex; justify-content:space-between; font-family:var(--mono); font-size:15px; color:var(--slate); margin-bottom:6px;"><span>SHARPE</span><span></span></div>
+          <div style="display:flex; flex-direction:column; gap:8px;">
+            <div style="display:flex; align-items:center; gap:10px;"><span style="font-family:var(--mono); font-size:13px; width:30px; color:var(--teal-deep);">M3</span><div style="flex:1; background:var(--bg-2);"><div style="background:var(--teal); height:24px; width:90%;"></div></div><span style="font-family:var(--mono); font-size:18px; font-weight:600; color:var(--teal-deep); width:50px; text-align:right;">2.36</span></div>
+            <div style="display:flex; align-items:center; gap:10px;"><span style="font-family:var(--mono); font-size:13px; width:30px; color:var(--coral-deep);">M4</span><div style="flex:1; background:var(--bg-2);"><div style="background:var(--coral); height:24px; width:60%;"></div></div><span style="font-family:var(--mono); font-size:18px; font-weight:600; color:var(--coral-deep); width:50px; text-align:right;">1.54</span></div>
+          </div>
+        </div>
+        <div>
+          <div style="display:flex; justify-content:space-between; font-family:var(--mono); font-size:15px; color:var(--slate); margin-bottom:6px;"><span>ACTIVE RETURN</span><span></span></div>
+          <div style="display:flex; flex-direction:column; gap:8px;">
+            <div style="display:flex; align-items:center; gap:10px;"><span style="font-family:var(--mono); font-size:13px; width:30px; color:var(--teal-deep);">M3</span><div style="flex:1; background:var(--bg-2);"><div style="background:var(--teal); height:24px; width:95%;"></div></div><span style="font-family:var(--mono); font-size:18px; font-weight:600; color:var(--teal-deep); width:55px; text-align:right;">+4.64%</span></div>
+            <div style="display:flex; align-items:center; gap:10px;"><span style="font-family:var(--mono); font-size:13px; width:30px; color:var(--coral-deep);">M4</span><div style="flex:1; background:var(--bg-2);"><div style="background:var(--coral); height:24px; width:12%;"></div></div><span style="font-family:var(--mono); font-size:18px; font-weight:600; color:var(--coral-deep); width:55px; text-align:right;">+0.34%</span></div>
+          </div>
+        </div>
+        <div>
+          <div style="display:flex; justify-content:space-between; font-family:var(--mono); font-size:15px; color:var(--slate); margin-bottom:6px;"><span>INFO RATIO</span><span></span></div>
+          <div style="display:flex; flex-direction:column; gap:8px;">
+            <div style="display:flex; align-items:center; gap:10px;"><span style="font-family:var(--mono); font-size:13px; width:30px; color:var(--teal-deep);">M3</span><div style="flex:1; background:var(--bg-2);"><div style="background:var(--teal); height:24px; width:95%;"></div></div><span style="font-family:var(--mono); font-size:18px; font-weight:600; color:var(--teal-deep); width:50px; text-align:right;">0.95</span></div>
+            <div style="display:flex; align-items:center; gap:10px;"><span style="font-family:var(--mono); font-size:13px; width:30px; color:var(--coral-deep);">M4</span><div style="flex:1; background:var(--bg-2);"><div style="background:var(--coral); height:24px; width:22%;"></div></div><span style="font-family:var(--mono); font-size:18px; font-weight:600; color:var(--coral-deep); width:50px; text-align:right;">0.22</span></div>
+          </div>
+        </div>
+      </div>
+      <div style="margin-top:auto; padding-top:18px; font-family:var(--mono); font-size:15px; color:var(--slate); line-height:1.4;">M4 underperforms M3 on every metric.</div>
+    </div>
+    <!-- Hypotheses -->
+    <div style="background:var(--navy); color:#fff; padding:32px 32px; display:flex; flex-direction:column;">
+      <div class="eyebrow" style="color:var(--teal); font-size:18px;">WHY MARITIME DIDN'T HELP</div>
+      <div style="margin-top:24px; display:flex; flex-direction:column; gap:24px;">
+        <div>
+          <div style="display:flex; align-items:baseline; gap:14px; margin-bottom:8px;"><span style="font-family:var(--mono); color:var(--teal); font-size:24px; font-weight:700;">01</span><span style="font-family:var(--serif); font-size:22px; font-weight:700; color:#fff;">Subsumed</span></div>
+          <div style="font-size:18px; color:var(--slate-soft); line-height:1.5;">Brent jumped at crisis onset <span class="note-input">[NEEDS INPUT: ~$78 → $105]</span>. By the time PortWatch updates, M3's Brent momentum has the same signal.</div>
+        </div>
+        <div>
+          <div style="display:flex; align-items:baseline; gap:14px; margin-bottom:8px;"><span style="font-family:var(--mono); color:var(--teal); font-size:24px; font-weight:700;">02</span><span style="font-family:var(--serif); font-size:22px; font-weight:700; color:#fff;">Wrong resolution</span></div>
+          <div style="font-size:18px; color:var(--slate-soft); line-height:1.5;">Total vessel count can't distinguish "Indian refiner starved" from "Atlantic exporter wins spot premium." Cross-sectional alpha needs sector-specific data.</div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+<!-- ====== SLIDE 21: LOGIC SEARCH ====== -->
+<section data-label="21 Overfitting Lesson">
+  <div class="eyebrow"><span class="dot"></span>METHODOLOGY LESSON · 20 / 27</div>
+  <h2 class="slide-title">79% of logic-passing configs overfit a 44-day window.</h2>
+  <div style="display:grid; grid-template-columns: 1.4fr 1fr; gap:36px; flex:1;">
+    <!-- Scatter -->
+    <div style="background:#fff; padding:28px 32px; display:flex; flex-direction:column;">
+      <div class="eyebrow" style="font-size:18px;">50 ITERATIONS · LOGIC-GUIDED SEARCH AROUND M3</div>
+      <svg viewBox="0 0 800 600" preserveAspectRatio="xMidYMid meet" style="width:100%; height:100%; margin-top:8px;">
+        <!-- axes -->
+        <line x1="80" y1="540" x2="780" y2="540" stroke="#0D1B2A" stroke-width="1.5"/>
+        <line x1="80" y1="40" x2="80" y2="540" stroke="#0D1B2A" stroke-width="1.5"/>
+        <!-- gridlines -->
+        <line x1="80" y1="290" x2="780" y2="290" stroke="#F87171" stroke-width="1.5" stroke-dasharray="4 4"/>
+        <line x1="420" y1="40" x2="420" y2="540" stroke="#F87171" stroke-width="1.5" stroke-dasharray="4 4"/>
+        <!-- quadrant labels -->
+        <text x="100" y="60" fill="#C44545" font-family="JetBrains Mono, monospace" font-size="13" font-weight="600">FALSE POSITIVE</text>
+        <text x="100" y="78" fill="#C44545" font-family="Inter, sans-serif" font-size="13" font-style="italic">good fwd, bad test</text>
+        <text x="600" y="60" fill="#0E9F8F" font-family="JetBrains Mono, monospace" font-size="13" font-weight="600">GENUINE SURVIVORS</text>
+        <text x="600" y="78" fill="#0E9F8F" font-family="Inter, sans-serif" font-size="13" font-style="italic">good test &amp; good fwd</text>
+        <text x="100" y="525" fill="#C44545" font-family="JetBrains Mono, monospace" font-size="13" font-weight="600">DOUBLE-FAIL</text>
+        <text x="600" y="525" fill="#C44545" font-family="JetBrains Mono, monospace" font-size="13" font-weight="600">OVERFIT TEST WINDOW</text>
+        <!-- axis labels -->
+        <text x="430" y="585" fill="#0D1B2A" font-family="Inter, sans-serif" font-size="16" font-weight="600" text-anchor="middle">TEST SHARPE →</text>
+        <text x="40" y="290" fill="#0D1B2A" font-family="Inter, sans-serif" font-size="16" font-weight="600" text-anchor="middle" transform="rotate(-90 40 290)">FWD HOLDOUT SHARPE →</text>
+        <!-- tick values -->
+        <text x="80" y="558" fill="#718096" font-family="JetBrains Mono, monospace" font-size="12" text-anchor="middle">0</text>
+        <text x="420" y="558" fill="#718096" font-family="JetBrains Mono, monospace" font-size="12" text-anchor="middle">1.0</text>
+        <text x="780" y="558" fill="#718096" font-family="JetBrains Mono, monospace" font-size="12" text-anchor="middle">4.5</text>
+        <text x="70" y="544" fill="#718096" font-family="JetBrains Mono, monospace" font-size="12" text-anchor="end">−3.5</text>
+        <text x="70" y="294" fill="#718096" font-family="JetBrains Mono, monospace" font-size="12" text-anchor="end">0</text>
+        <text x="70" y="44" fill="#718096" font-family="JetBrains Mono, monospace" font-size="12" text-anchor="end">+1.5</text>
+        <!-- overfit dots (coral, top-right minus survivors and bottom-right) -->
+        <g fill="#F87171" opacity="0.75">
+          <circle cx="450" cy="380" r="7"/>
+          <circle cx="510" cy="420" r="7"/>
+          <circle cx="540" cy="450" r="7"/>
+          <circle cx="580" cy="395" r="7"/>
+          <circle cx="610" cy="410" r="7"/>
+          <circle cx="630" cy="465" r="7"/>
+          <circle cx="490" cy="350" r="7"/>
+          <circle cx="660" cy="430" r="7"/>
+          <circle cx="700" cy="478" r="7"/>
+          <circle cx="430" cy="500" r="7"/>
+          <circle cx="470" cy="468" r="7"/>
+          <circle cx="555" cy="510" r="7"/>
+          <circle cx="610" cy="498" r="7"/>
+          <circle cx="680" cy="510" r="7"/>
+          <circle cx="525" cy="338" r="7"/>
+          <circle cx="595" cy="345" r="7"/>
+          <circle cx="445" cy="445" r="7"/>
+          <circle cx="475" cy="408" r="7"/>
+          <circle cx="540" cy="378" r="7"/>
+          <circle cx="568" cy="438" r="7"/>
+          <circle cx="640" cy="365" r="7"/>
+          <circle cx="720" cy="425" r="7"/>
+          <circle cx="650" cy="385" r="7"/>
+          <circle cx="500" cy="495" r="7"/>
+        </g>
+        <!-- bottom-left double fail -->
+        <g fill="#F87171" opacity="0.45">
+          <circle cx="220" cy="450" r="6"/>
+          <circle cx="280" cy="415" r="6"/>
+          <circle cx="180" cy="490" r="6"/>
+          <circle cx="320" cy="475" r="6"/>
+          <circle cx="250" cy="520" r="6"/>
+          <circle cx="310" cy="395" r="6"/>
+          <circle cx="190" cy="380" r="6"/>
+        </g>
+        <!-- false positives top-left -->
+        <g fill="#4A5568" opacity="0.55">
+          <circle cx="260" cy="180" r="6"/>
+          <circle cx="320" cy="220" r="6"/>
+          <circle cx="200" cy="240" r="6"/>
+        </g>
+        <!-- survivors teal -->
+        <g fill="#2DD4BF">
+          <circle cx="455" cy="220" r="8"/>
+          <circle cx="500" cy="200" r="8"/>
+          <circle cx="555" cy="180" r="8"/>
+          <circle cx="500" cy="240" r="8"/>
+          <circle cx="600" cy="195" r="8"/>
+          <circle cx="540" cy="245" r="8"/>
+          <circle cx="650" cy="170" r="8"/>
+          <circle cx="585" cy="225" r="8"/>
+        </g>
+        <!-- callouts -->
+        <circle cx="750" cy="495" r="11" fill="none" stroke="#C44545" stroke-width="2.5"/>
+        <text x="730" y="450" fill="#C44545" font-family="JetBrains Mono, monospace" font-size="12" font-weight="600">iter 39</text>
+        <text x="730" y="466" fill="#C44545" font-family="Inter, sans-serif" font-size="12">test 4.51 / fwd −3.40</text>
+        <line x1="735" y1="475" x2="745" y2="490" stroke="#C44545" stroke-width="1"/>
+        <circle cx="630" cy="180" r="11" fill="none" stroke="#0E9F8F" stroke-width="2.5"/>
+        <text x="660" y="140" fill="#0E9F8F" font-family="JetBrains Mono, monospace" font-size="12" font-weight="600">iter 17</text>
+        <text x="660" y="156" fill="#0E9F8F" font-family="Inter, sans-serif" font-size="12">test 3.40 / fwd +0.71</text>
+        <line x1="665" y1="160" x2="635" y2="175" stroke="#0E9F8F" stroke-width="1"/>
+      </svg>
+    </div>
+    <!-- Right column -->
+    <div style="display:flex; flex-direction:column; gap:22px;">
+      <div style="background:var(--navy); color:#fff; padding:34px 36px;">
+        <div style="font-family:var(--serif); font-size:140px; font-weight:700; color:var(--coral); line-height:0.9;">79%</div>
+        <div style="font-family:var(--mono); font-size:18px; color:var(--slate-soft); letter-spacing:0.12em; text-transform:uppercase; margin-top:14px;">of logic-passing configs overfit</div>
+        <div style="margin-top:14px; font-size:20px; color:#fff; line-height:1.4;">Only <span style="color:var(--teal); font-weight:600;">8/50 (17%)</span> genuinely generalized.</div>
+      </div>
+      <div style="background:#fff; padding:24px 28px;">
+        <div class="eyebrow" style="font-size:18px;">SURVIVOR CHARACTERISTICS</div>
+        <ul style="list-style:none; padding:0; margin-top:14px; display:flex; flex-direction:column; gap:10px; font-family:var(--mono); font-size:18px;">
+          <li><span style="color:var(--slate-2);">brent_mom_window</span>&nbsp;&nbsp;<span style="color:var(--navy); font-weight:600;">9–12 days</span></li>
+          <li><span style="color:var(--slate-2);">brent_tilt_scale</span>&nbsp;&nbsp;<span style="color:var(--navy); font-weight:600;">0.5–0.6</span></li>
+          <li><span style="color:var(--slate-2);">rebalance</span>&nbsp;&nbsp;<span style="color:var(--navy); font-weight:600;">every 3–4 days</span></li>
+          <li><span style="color:var(--slate-2);">gross_exposure</span>&nbsp;&nbsp;<span style="color:var(--navy); font-weight:600;">~0.85–0.95</span></li>
+        </ul>
+      </div>
+      <div style="background:rgba(212,162,76,0.12); border-left:4px solid var(--gold); padding:20px 24px; font-size:19px; color:var(--navy); line-height:1.5;">
+        <strong>Proper objective:</strong> <span class="code">min(test_sharpe, fwd_sharpe)</span><br>not <span class="code">test_sharpe + logic_bonus</span>.
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ====== SLIDE 22: PLACEBO TESTS ====== -->
+<section data-label="22 Placebo">
+  <div class="eyebrow"><span class="dot"></span>PLACEBO TESTS · 21 / 27</div>
+  <h2 class="slide-title">Does the signal work, or did we get lucky?</h2>
+  <div style="display:grid; grid-template-columns: 1fr 1fr; gap:36px; flex:1;">
+    <!-- Left: histogram -->
+    <div style="background:#fff; padding:32px 36px; display:flex; flex-direction:column;">
+      <div class="eyebrow" style="font-size:18px;">LABEL-SHUFFLE PLACEBO · 200 PERMUTATIONS</div>
+      <svg viewBox="0 0 600 360" style="width:100%; height:300px; margin-top:12px;">
+        <line x1="40" y1="320" x2="580" y2="320" stroke="#CBD5E0" stroke-width="1"/>
+        <!-- bell curve bars -->
+        <g fill="#4A5568" opacity="0.7">
+          <rect x="60" y="305" width="22" height="15"/>
+          <rect x="84" y="295" width="22" height="25"/>
+          <rect x="108" y="278" width="22" height="42"/>
+          <rect x="132" y="245" width="22" height="75"/>
+          <rect x="156" y="200" width="22" height="120"/>
+          <rect x="180" y="150" width="22" height="170"/>
+          <rect x="204" y="110" width="22" height="210"/>
+          <rect x="228" y="80" width="22" height="240"/>
+          <rect x="252" y="60" width="22" height="260"/>
+          <rect x="276" y="55" width="22" height="265"/>
+          <rect x="300" y="75" width="22" height="245"/>
+          <rect x="324" y="110" width="22" height="210"/>
+          <rect x="348" y="155" width="22" height="165"/>
+          <rect x="372" y="200" width="22" height="120"/>
+          <rect x="396" y="245" width="22" height="75"/>
+          <rect x="420" y="275" width="22" height="45"/>
+          <rect x="444" y="295" width="22" height="25"/>
+          <rect x="468" y="310" width="22" height="10"/>
+          <rect x="492" y="315" width="22" height="5"/>
+        </g>
+        <!-- real M2 marker -->
+        <line x1="510" y1="40" x2="510" y2="320" stroke="#0E9F8F" stroke-width="4"/>
+        <circle cx="510" cy="60" r="9" fill="#2DD4BF"/>
+        <text x="498" y="36" fill="#0E9F8F" font-family="Inter, sans-serif" font-size="15" font-weight="700" text-anchor="end">REAL M2 = 2.34</text>
+        <!-- mean line -->
+        <line x1="287" y1="40" x2="287" y2="320" stroke="#718096" stroke-width="2" stroke-dasharray="4 4"/>
+        <text x="280" y="36" fill="#4A5568" font-family="JetBrains Mono, monospace" font-size="13" text-anchor="end">μ = −0.01</text>
+        <!-- x axis labels -->
+        <text x="60" y="345" fill="#718096" font-family="JetBrains Mono, monospace" font-size="12">−4</text>
+        <text x="287" y="345" fill="#718096" font-family="JetBrains Mono, monospace" font-size="12" text-anchor="middle">0</text>
+        <text x="510" y="345" fill="#718096" font-family="JetBrains Mono, monospace" font-size="12" text-anchor="middle">+4</text>
+        <text x="300" y="358" fill="#0D1B2A" font-family="Inter, sans-serif" font-size="13" font-weight="600" text-anchor="middle">PLACEBO SHARPE DISTRIBUTION</text>
+      </svg>
+      <div style="margin-top:14px; display:grid; grid-template-columns:1fr 1fr; gap:12px 18px; font-family:var(--mono); font-size:18px; color:var(--navy);">
+        <div><span style="color:var(--slate-2);">Real Sharpe</span>&nbsp;&nbsp;<span style="color:var(--teal-deep); font-weight:600;">2.34</span></div>
+        <div><span style="color:var(--slate-2);">Placebo σ</span>&nbsp;&nbsp;<span style="font-weight:600;">1.97</span></div>
+        <div><span style="color:var(--slate-2);">Fraction ≥ real</span>&nbsp;&nbsp;<span style="font-weight:600;">13.0%</span></div>
+        <div><span style="color:var(--slate-2);">One-sided p</span>&nbsp;&nbsp;<span style="font-weight:600;">≈ 0.13</span></div>
+      </div>
+      <div style="margin-top:14px; padding:12px 16px; background:rgba(212,162,76,0.12); font-size:18px; color:#8a6420; line-height:1.4;">
+        Suggestive, not significant at 5% (n=44 power-limited).
+      </div>
+    </div>
+    <!-- Right: date-shift -->
+    <div style="background:#fff; padding:32px 36px; display:flex; flex-direction:column;">
+      <div class="eyebrow" style="font-size:18px;">DATE-SHIFT COUNTERFACTUALS</div>
+      <table class="data" style="margin-top:14px; font-size:19px;">
+        <thead>
+          <tr><th>Window</th><th>Period</th><th style="text-align:right;">Sharpe</th><th style="text-align:right;">Verdict</th></tr>
+        </thead>
+        <tbody>
+          <tr class="win"><td>Actual crisis</td><td>Mar 2 – May 1, '26</td><td style="text-align:right;">+2.34</td><td style="text-align:right;">✓</td></tr>
+          <tr><td>Shift −180 d</td><td>Aug – Oct '25</td><td style="text-align:right;" class="num-neg">−0.15</td><td style="text-align:right;" class="num-pos">✓ silent</td></tr>
+          <tr><td>Shift −90 d</td><td>Nov '25 – Jan '26</td><td style="text-align:right;" class="num-neg">−0.17</td><td style="text-align:right;" class="num-pos">✓ silent</td></tr>
+          <tr><td>Overlap crisis</td><td>Jan – Mar '26</td><td style="text-align:right;" class="num-pos">+2.42</td><td style="text-align:right;" class="num-pos">✓ early</td></tr>
+        </tbody>
+      </table>
+      <div style="margin-top:auto; padding-top:20px;">
+        <div style="font-family:var(--serif); font-size:30px; font-weight:700; color:var(--navy); line-height:1.2;">Money <em>only</em> in the crisis window — silent elsewhere.</div>
+        <div style="font-size:18px; color:var(--slate); margin-top:10px; line-height:1.5;">Exactly what a mechanism-driven strategy should show. A factor or trend exposure would persist in non-crisis windows too.</div>
+      </div>
+    </div>
+  </div>
+</section>
+<!-- ====== SLIDE 23: ML OVERLAY ====== -->
+<section data-label="23 ML Overlay">
+  <div class="eyebrow"><span class="dot"></span>ML OVERLAY · 22 / 27</div>
+  <h2 class="slide-title">Beyond handcrafted weights: the panel forecasting layer.</h2>
+  <div style="display:grid; grid-template-columns: 1.1fr 1fr; gap:40px; flex:1;">
+    <!-- Flow -->
+    <div style="display:flex; flex-direction:column; gap:14px;">
+      <div style="background:#fff; padding:22px 26px; border-left:4px solid var(--teal);">
+        <div style="font-family:var(--mono); font-size:13px; color:var(--teal-deep); letter-spacing:0.16em;">STEP 01</div>
+        <div style="font-size:21px; color:var(--navy); margin-top:6px; line-height:1.35;">Feature panels (12 × date × ticker).</div>
+      </div>
+      <div style="display:flex; justify-content:center;"><svg width="20" height="22"><path d="M 10,0 L 10,18 M 4,12 L 10,18 L 16,12" stroke="#0E9F8F" stroke-width="2.5" fill="none"/></svg></div>
+      <div style="background:#fff; padding:22px 26px; border-left:4px solid var(--teal);">
+        <div style="font-family:var(--mono); font-size:13px; color:var(--teal-deep); letter-spacing:0.16em;">STEP 02</div>
+        <div style="font-size:21px; color:var(--navy); margin-top:6px; line-height:1.35;">Stack to long-form design matrix <span class="code">(date, ticker, 12 features)</span>.</div>
+      </div>
+      <div style="display:flex; justify-content:center;"><svg width="20" height="22"><path d="M 10,0 L 10,18 M 4,12 L 10,18 L 16,12" stroke="#0E9F8F" stroke-width="2.5" fill="none"/></svg></div>
+      <div style="background:#fff; padding:22px 26px; border-left:4px solid var(--teal);">
+        <div style="font-family:var(--mono); font-size:13px; color:var(--teal-deep); letter-spacing:0.16em;">STEP 03</div>
+        <div style="font-size:21px; color:var(--navy); margin-top:6px; line-height:1.35;">Expanding-window training — never uses future return targets.</div>
+      </div>
+      <div style="display:flex; justify-content:center;"><svg width="20" height="22"><path d="M 10,0 L 10,18 M 4,12 L 10,18 L 16,12" stroke="#0E9F8F" stroke-width="2.5" fill="none"/></svg></div>
+      <div style="background:#fff; padding:22px 26px; border-left:4px solid var(--teal);">
+        <div style="font-family:var(--mono); font-size:13px; color:var(--teal-deep); letter-spacing:0.16em;">STEP 04</div>
+        <div style="font-size:21px; color:var(--navy); margin-top:6px; line-height:1.35;">Predict next-horizon forward USD return.</div>
+      </div>
+      <div style="display:flex; justify-content:center;"><svg width="20" height="22"><path d="M 10,0 L 10,18 M 4,12 L 10,18 L 16,12" stroke="#0E9F8F" stroke-width="2.5" fill="none"/></svg></div>
+      <div style="background:var(--navy); color:#fff; padding:22px 26px; border-left:4px solid var(--gold);">
+        <div style="font-family:var(--mono); font-size:13px; color:var(--gold); letter-spacing:0.16em;">STEP 05</div>
+        <div style="font-size:21px; margin-top:6px; line-height:1.35;">Negate → stress signal → <strong>same portfolio construction</strong>.</div>
+      </div>
+    </div>
+    <!-- Right -->
+    <div style="display:flex; flex-direction:column; gap:24px;">
+      <div class="eyebrow" style="font-size:18px;">AVAILABLE MODELS</div>
+      <table class="data" style="font-size:17px;">
+        <thead><tr><th>Model</th><th>Library</th><th>Key Hyperparameters</th></tr></thead>
+        <tbody>
+          <tr><td>Ridge</td><td>sklearn</td><td style="font-family:var(--mono); font-size:15px;">alpha=1.0</td></tr>
+          <tr><td>ElasticNet</td><td>sklearn</td><td style="font-family:var(--mono); font-size:15px;">alpha=1.0, l1_ratio=0.15</td></tr>
+          <tr><td>Gradient Boosted</td><td>sklearn</td><td style="font-family:var(--mono); font-size:15px;">n_est=150, max_depth=2</td></tr>
+          <tr><td>Random Forest</td><td>sklearn</td><td style="font-family:var(--mono); font-size:15px;">n_est=150, max_depth=2, n_jobs=−1</td></tr>
+        </tbody>
+      </table>
+      <div style="background:#fff; padding:24px 28px;">
+        <div class="eyebrow" style="font-size:16px;">TARGET</div>
+        <div style="font-family:var(--mono); font-size:18px; color:var(--navy); margin-top:10px; line-height:1.45;">next-N-day cumulative forward USD return, horizon N ∈ {3, 5, 10}</div>
+      </div>
+      <div style="background:rgba(45,212,191,0.1); padding:20px 24px; border-left:4px solid var(--teal); font-size:18px; color:var(--navy); line-height:1.5;">
+        <strong>Look-ahead guard:</strong> retrained every 5 days, using only dates where the full horizon is realized.
+      </div>
+      <div style="font-family:var(--mono); font-size:16px; color:var(--slate); line-height:1.5; padding-top:8px; border-top:1px solid var(--line);">
+        Built but not in final sprint — kept the M1–M5 comparison clean. Ridge over the 12 panels is the natural follow-on test.
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ====== SLIDE 24: REPRODUCIBILITY ====== -->
+<section data-label="24 Reproducibility">
+  <div class="eyebrow"><span class="dot"></span>ENGINEERING · 23 / 27</div>
+  <h2 class="slide-title">Built to be reproduced, not just run once.</h2>
+  <div style="display:grid; grid-template-columns: 1fr 1fr 1fr; gap:30px; flex:1;">
+    <div style="background:#fff; padding:34px 36px;">
+      <div class="eyebrow" style="font-size:18px;">01 · REPRODUCIBILITY</div>
+      <div style="font-family:var(--serif); font-size:30px; font-weight:700; color:var(--navy); margin-top:14px; line-height:1.2;">Deterministic by design.</div>
+      <ul style="list-style:none; padding:0; margin-top:22px; display:flex; flex-direction:column; gap:14px;">
+        <li style="font-size:19px; color:var(--navy); line-height:1.45; padding-left:22px; position:relative;"><span style="position:absolute; left:0; top:14px; width:12px; height:2px; background:var(--teal);"></span>Fixed <span class="code">np.random.default_rng(seed=42)</span>.</li>
+        <li style="font-size:19px; color:var(--navy); line-height:1.45; padding-left:22px; position:relative;"><span style="position:absolute; left:0; top:14px; width:12px; height:2px; background:var(--teal);"></span>One-command: <span class="code">python run_sprint.py</span>.</li>
+        <li style="font-size:19px; color:var(--navy); line-height:1.45; padding-left:22px; position:relative;"><span style="position:absolute; left:0; top:14px; width:12px; height:2px; background:var(--teal);"></span><span class="code">data_manifest.json</span> per data pull.</li>
+      </ul>
+      <div style="margin-top:24px; padding-top:18px; border-top:1px solid var(--line); font-family:var(--mono); font-size:14px; color:var(--slate); line-height:1.7;">
+        5 deps: <span style="color:var(--navy);">numpy ≥1.24 · pandas ≥2.0 · scikit-learn ≥1.3 · requests ≥2.31 · yfinance ≥0.2.40</span>
+      </div>
+    </div>
+    <div style="background:#fff; padding:34px 36px;">
+      <div class="eyebrow" style="font-size:18px;">02 · DATA VALIDATION</div>
+      <div style="font-family:var(--serif); font-size:30px; font-weight:700; color:var(--navy); margin-top:14px; line-height:1.2;">Fails loudly at ingestion.</div>
+      <ul style="list-style:none; padding:0; margin-top:22px; display:flex; flex-direction:column; gap:14px;">
+        <li style="font-size:19px; color:var(--navy); line-height:1.45; padding-left:22px; position:relative;"><span style="position:absolute; left:0; top:14px; width:12px; height:2px; background:var(--teal);"></span><span class="code">validate_bundle()</span> checks all 8 required columns.</li>
+        <li style="font-size:19px; color:var(--navy); line-height:1.45; padding-left:22px; position:relative;"><span style="position:absolute; left:0; top:14px; width:12px; height:2px; background:var(--teal);"></span>DatetimeIndex, no duplicates.</li>
+        <li style="font-size:19px; color:var(--navy); line-height:1.45; padding-left:22px; position:relative;"><span style="position:absolute; left:0; top:14px; width:12px; height:2px; background:var(--teal);"></span><span class="code">aligned()</span> forces shared date index before calculation.</li>
+        <li style="font-size:19px; color:var(--navy); line-height:1.45; padding-left:22px; position:relative;"><span style="position:absolute; left:0; top:14px; width:12px; height:2px; background:var(--teal);"></span>Price data empty → raises immediately.</li>
+      </ul>
+    </div>
+    <div style="background:var(--navy); color:#fff; padding:34px 36px;">
+      <div class="eyebrow" style="color:var(--teal); font-size:18px;">03 · ANTI-BIAS CONTROLS</div>
+      <div style="font-family:var(--serif); font-size:30px; font-weight:700; color:#fff; margin-top:14px; line-height:1.2;">Zero look-ahead.</div>
+      <ul style="list-style:none; padding:0; margin-top:22px; display:flex; flex-direction:column; gap:14px;">
+        <li style="font-size:19px; color:var(--slate-soft); line-height:1.45; padding-left:22px; position:relative;"><span style="position:absolute; left:0; top:14px; width:12px; height:2px; background:var(--teal);"></span><span class="code" style="background:#000;">weights.shift(1)</span> universally applied.</li>
+        <li style="font-size:19px; color:var(--slate-soft); line-height:1.45; padding-left:22px; position:relative;"><span style="position:absolute; left:0; top:14px; width:12px; height:2px; background:var(--teal);"></span>ML expanding window: targets shifted before training.</li>
+        <li style="font-size:19px; color:var(--slate-soft); line-height:1.45; padding-left:22px; position:relative;"><span style="position:absolute; left:0; top:14px; width:12px; height:2px; background:var(--teal);"></span>Pre-registration timestamp in <span class="code" style="background:#000;">00_protocol.md</span> precedes any OOS eval.</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<!-- ====== SLIDE 25: LIMITATIONS ====== -->
+<section data-label="25 Limitations">
+  <div class="eyebrow"><span class="dot"></span>HONESTY · 24 / 27</div>
+  <h2 class="slide-title">What this project can and cannot claim.</h2>
+  <div style="display:grid; grid-template-columns: 1fr 1fr; gap:36px; flex:1;">
+    <!-- Can claim -->
+    <div style="background:#fff; padding:36px 40px; border-top:5px solid var(--teal); display:flex; flex-direction:column;">
+      <div class="eyebrow" style="font-size:18px;">CAN CLAIM</div>
+      <div style="font-family:var(--serif); font-size:34px; font-weight:700; color:var(--navy); margin-top:14px; line-height:1.15;">What we know.</div>
+      <ul style="list-style:none; padding:0; margin-top:24px; display:flex; flex-direction:column; gap:18px;">
+        <li style="font-size:20px; line-height:1.5; color:var(--navy); padding-left:34px; position:relative;"><span style="position:absolute; left:0; top:0; color:var(--teal-deep); font-weight:700; font-size:22px;">✓</span>Simple oil-exposure labels captured the bulk of the cross-sectional Hormuz signal in this event.</li>
+        <li style="font-size:20px; line-height:1.5; color:var(--navy); padding-left:34px; position:relative;"><span style="position:absolute; left:0; top:0; color:var(--teal-deep); font-weight:700; font-size:22px;">✓</span>Maritime physical-flow data at daily vessel-count resolution did not add measurable value over Brent momentum.</li>
+        <li style="font-size:20px; line-height:1.5; color:var(--navy); padding-left:34px; position:relative;"><span style="position:absolute; left:0; top:0; color:var(--teal-deep); font-weight:700; font-size:22px;">✓</span>M5's failure had identifiable structural causes — not random noise.</li>
+        <li style="font-size:20px; line-height:1.5; color:var(--navy); padding-left:34px; position:relative;"><span style="position:absolute; left:0; top:0; color:var(--teal-deep); font-weight:700; font-size:22px;">✓</span>Logic-governed search detects configurational pathologies but does not prevent test-window overfitting.</li>
+      </ul>
+    </div>
+    <!-- Cannot claim -->
+    <div style="background:#fff; padding:36px 40px; border-top:5px solid var(--coral); display:flex; flex-direction:column;">
+      <div class="eyebrow" style="font-size:18px;">CANNOT CLAIM</div>
+      <div style="font-family:var(--serif); font-size:34px; font-weight:700; color:var(--navy); margin-top:14px; line-height:1.15;">What we don't.</div>
+      <ul style="list-style:none; padding:0; margin-top:24px; display:flex; flex-direction:column; gap:16px;">
+        <li style="font-size:19px; line-height:1.5; color:var(--navy); padding-left:34px; position:relative;"><span style="position:absolute; left:0; top:0; color:var(--coral-deep); font-weight:700; font-size:22px;">✗</span>Generalizes across other geopolitical events (N=1 crisis).</li>
+        <li style="font-size:19px; line-height:1.5; color:var(--navy); padding-left:34px; position:relative;"><span style="position:absolute; left:0; top:0; color:var(--coral-deep); font-weight:700; font-size:22px;">✗</span>Statistical significance at 5% (p ≈ 0.13).</li>
+        <li style="font-size:19px; line-height:1.5; color:var(--navy); padding-left:34px; position:relative;"><span style="position:absolute; left:0; top:0; color:var(--coral-deep); font-weight:700; font-size:22px;">✗</span>10-day forward holdout is sufficient to rank configs definitively.</li>
+        <li style="font-size:19px; line-height:1.5; color:var(--navy); padding-left:34px; position:relative;"><span style="position:absolute; left:0; top:0; color:var(--coral-deep); font-weight:700; font-size:22px;">✗</span>PortWatch May 6–15 is representative (forward-filled).</li>
+        <li style="font-size:19px; line-height:1.5; color:var(--navy); padding-left:34px; position:relative;"><span style="position:absolute; left:0; top:0; color:var(--coral-deep); font-weight:700; font-size:22px;">✗</span>Robust to all cost regimes (only 15/100 bps tested).</li>
+        <li style="font-size:19px; line-height:1.5; color:var(--navy); padding-left:34px; position:relative;"><span style="position:absolute; left:0; top:0; color:var(--coral-deep); font-weight:700; font-size:22px;">✗</span>Hand-coded labels unique — alternative codings not sensitivity-tested.</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<!-- ====== SLIDE 26: FUTURE WORK ====== -->
+<section data-label="26 Future Work">
+  <div class="eyebrow"><span class="dot"></span>FUTURE WORK · 25 / 27</div>
+  <h2 class="slide-title">Three high-leverage next steps.</h2>
+  <div style="display:grid; grid-template-columns: 1fr 1fr 1fr; gap:30px; flex:1;">
+    <!-- Card 1 -->
+    <div style="background:var(--navy); color:#fff; padding:38px 36px; display:flex; flex-direction:column;">
+      <div style="font-family:var(--serif); font-size:88px; font-weight:700; color:var(--teal); line-height:0.9;">01</div>
+      <div class="eyebrow" style="color:var(--teal); font-size:16px; margin-top:18px;">CROSS-EVENT VALIDATION</div>
+      <div style="font-family:var(--serif); font-size:30px; font-weight:700; line-height:1.2; margin-top:14px;">Test on N&nbsp;&gt;&nbsp;1 crises.</div>
+      <div style="margin-top:20px; font-size:18px; color:var(--slate-soft); line-height:1.55;">
+        Apply M1/M2/M3 to Suez 2021, Panama 2023, Red Sea 2023–24. Same code, different <span style="color:var(--teal); font-family:var(--mono); font-size:16px;">crisis_start</span> and <span style="color:var(--teal); font-family:var(--mono); font-size:16px;">portwatch_portid</span>.
+      </div>
+      <div style="margin-top:auto; padding-top:20px; border-top:1px solid #2a3a52;">
+        <div class="eyebrow" style="color:var(--teal); font-size:14px;">PAYOFF</div>
+        <div style="font-size:18px; color:#fff; margin-top:8px; line-height:1.45;">Turns one-event finding into a generalizable systematic strategy.</div>
+      </div>
+    </div>
+    <!-- Card 2 -->
+    <div style="background:var(--navy); color:#fff; padding:38px 36px; display:flex; flex-direction:column;">
+      <div style="font-family:var(--serif); font-size:88px; font-weight:700; color:var(--teal); line-height:0.9;">02</div>
+      <div class="eyebrow" style="color:var(--teal); font-size:16px; margin-top:18px;">BETTER MARITIME DATA</div>
+      <div style="font-family:var(--serif); font-size:30px; font-weight:700; line-height:1.2; margin-top:14px;">Route-specific physical data.</div>
+      <ul style="list-style:none; padding:0; margin-top:18px; display:flex; flex-direction:column; gap:10px;">
+        <li style="font-size:17px; color:var(--slate-soft); line-height:1.45;">— Baltic Dirty Tanker Index (TD3 ME → JP).</li>
+        <li style="font-size:17px; color:var(--slate-soft); line-height:1.45;">— Refinery utilization by region (EIA, Platts).</li>
+        <li style="font-size:17px; color:var(--slate-soft); line-height:1.45;">— Satellite tanker tracking (Kpler, VesselsValue).</li>
+      </ul>
+      <div style="margin-top:auto; padding-top:20px; border-top:1px solid #2a3a52;">
+        <div class="eyebrow" style="color:var(--teal); font-size:14px;">PAYOFF</div>
+        <div style="font-size:18px; color:#fff; margin-top:8px; line-height:1.45;">Tests whether higher-resolution maritime data adds value where PortWatch failed.</div>
+      </div>
+    </div>
+    <!-- Card 3 -->
+    <div style="background:var(--navy); color:#fff; padding:38px 36px; display:flex; flex-direction:column;">
+      <div style="font-family:var(--serif); font-size:88px; font-weight:700; color:var(--teal); line-height:0.9;">03</div>
+      <div class="eyebrow" style="color:var(--teal); font-size:16px; margin-top:18px;">FIX THE SEARCH OBJECTIVE</div>
+      <div style="font-family:var(--serif); font-size:30px; font-weight:700; line-height:1.2; margin-top:14px;">Use min(test, fwd) as objective.</div>
+      <div style="margin-top:18px; font-size:18px; color:var(--slate-soft); line-height:1.55;">Replace <span class="code" style="background:#000;">logic_guided_score = test_sharpe + bonus</span> with the harsher criterion.</div>
+      <div style="margin-top:14px; padding:14px 18px; background:#000; font-family:var(--mono); font-size:18px; color:var(--teal); line-height:1.5;">
+        objective =<br>
+        &nbsp;&nbsp;min(test_sharpe, fwd_sharpe)
+      </div>
+      <div style="margin-top:auto; padding-top:20px; border-top:1px solid #2a3a52;">
+        <div class="eyebrow" style="color:var(--teal); font-size:14px;">PAYOFF</div>
+        <div style="font-size:18px; color:#fff; margin-top:8px; line-height:1.45;">Two-line code change. Eliminates the 79% overfit rate.</div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ====== SLIDE 27: CONCLUSION ====== -->
+<section data-label="27 Conclusion">
+  <div class="eyebrow"><span class="dot"></span>CONCLUSION · 26 / 27</div>
+  <h2 class="slide-title">What this project proves — and what it honestly doesn't.</h2>
+  <div style="display:flex; flex-direction:column; gap:32px; flex:1;">
+    <!-- Quote -->
+    <div style="background:var(--navy); color:#fff; padding:40px 56px;">
+      <div style="font-family:var(--serif); font-size:30px; font-weight:600; line-height:1.4; font-style:italic; color:#fff; letter-spacing:-0.005em;">
+        "Simple oil-exposure labels, weighted by oil_beta and tilted by 5-day Brent momentum, capture the bulk of the cross-sectional Hormuz crisis signal in equity markets. Maritime physical-flow data does not add measurable predictive value. <span style="color:var(--teal);">A logic-governed search detects configurational pathologies but does not prevent test-window overfitting unless the forward window is used as a true holdout veto.</span>"
+      </div>
+    </div>
+    <!-- Four takeaways -->
+    <div style="display:grid; grid-template-columns:repeat(4, 1fr); gap:18px; flex:1;">
+      <div style="background:#fff; padding:24px 26px; border-top:4px solid var(--teal); display:flex; flex-direction:column;">
+        <div style="font-family:var(--mono); font-size:14px; color:var(--teal-deep); letter-spacing:0.16em;">01</div>
+        <div style="font-family:var(--serif); font-size:24px; font-weight:700; color:var(--navy); margin-top:10px; line-height:1.18;">Simple thesis works.</div>
+        <div style="font-family:var(--mono); font-size:16px; color:var(--slate); margin-top:14px; line-height:1.5;">M3: +10.8% / Sharpe 2.36 vs SPY +5.34%.<br>Active +4.64%, IR 0.95.</div>
+      </div>
+      <div style="background:#fff; padding:24px 26px; border-top:4px solid var(--coral); display:flex; flex-direction:column;">
+        <div style="font-family:var(--mono); font-size:14px; color:var(--coral-deep); letter-spacing:0.16em;">02</div>
+        <div style="font-family:var(--serif); font-size:24px; font-weight:700; color:var(--navy); margin-top:10px; line-height:1.18;">Maritime didn't add value.</div>
+        <div style="font-family:var(--mono); font-size:16px; color:var(--slate); margin-top:14px; line-height:1.5;">H1 rejected.<br>M4 Sharpe 1.54 vs M3 2.36.</div>
+      </div>
+      <div style="background:#fff; padding:24px 26px; border-top:4px solid var(--coral); display:flex; flex-direction:column;">
+        <div style="font-family:var(--mono); font-size:14px; color:var(--coral-deep); letter-spacing:0.16em;">03</div>
+        <div style="font-family:var(--serif); font-size:24px; font-weight:700; color:var(--navy); margin-top:10px; line-height:1.18;">Complexity harmful.</div>
+        <div style="font-family:var(--mono); font-size:16px; color:var(--slate); margin-top:14px; line-height:1.5;">M5 Sharpe −2.60.<br>Suncor +21% was a model short.</div>
+      </div>
+      <div style="background:#fff; padding:24px 26px; border-top:4px solid var(--gold); display:flex; flex-direction:column;">
+        <div style="font-family:var(--mono); font-size:14px; color:#8a6420; letter-spacing:0.16em;">04</div>
+        <div style="font-family:var(--serif); font-size:24px; font-weight:700; color:var(--navy); margin-top:10px; line-height:1.18;">Forward holdout is the only defense.</div>
+        <div style="font-family:var(--mono); font-size:16px; color:var(--slate); margin-top:14px; line-height:1.5;">79% of logic-passing configs overfit; only 8/50 generalized.</div>
+      </div>
+    </div>
+    <!-- Bottom line -->
+    <div style="display:flex; justify-content:space-between; align-items:center; padding-top:16px; border-top:1px solid var(--line); font-family:var(--mono); font-size:18px; color:var(--slate); letter-spacing:0.05em;">
+      <div>N=1 CRISIS · SUGGESTIVE, NOT CONCLUSIVE · THE FRAMEWORK IS REUSABLE; THE DATA ISN'T.</div>
+      <div style="color:var(--teal-deep); letter-spacing:0.2em;">— THANK YOU —</div>
+    </div>
+  </div>
+</section>
+</deck-stage>
+<script src="deck-stage.js"></script>
+</body>
+</html>

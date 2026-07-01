@@ -1,0 +1,97 @@
+ticker,country,iso3,role,sleeve,crisis_beta_sign,oil_beta,hormuz_share,oil_import_dependence,transit_days,effective_buffer_days,quality_penalty,name
+WDS.AX,Australia,AUS,exporter,oil_exposed,-1,1.0,0.18,0.35,26,32,0.12,Woodside Energy
+STO.AX,Australia,AUS,exporter,oil_exposed,-1,1.0,0.18,0.35,26,32,0.12,Santos
+BPT.AX,Australia,AUS,exporter,oil_exposed,-1,1.0,0.18,0.35,26,32,0.12,Beach Energy
+KAR.AX,Australia,AUS,exporter,oil_exposed,-1,1.0,0.18,0.35,26,32,0.12,Karoon Energy
+WHC.AX,Australia,AUS,exporter,oil_exposed,-1,0.7,0.18,0.35,26,32,0.12,Whitehaven Coal
+WOW.AX,Australia,AUS,neutral,non_oil_exposed,1,0.0,0.18,0.35,26,32,0.12,Woolworths
+COL.AX,Australia,AUS,neutral,non_oil_exposed,1,0.0,0.18,0.35,26,32,0.12,Coles
+CSL.AX,Australia,AUS,neutral,non_oil_exposed,1,0.0,0.18,0.35,26,32,0.12,CSL
+TLS.AX,Australia,AUS,neutral,non_oil_exposed,1,0.0,0.18,0.35,26,32,0.12,Telstra
+CBA.AX,Australia,AUS,neutral,non_oil_exposed,1,0.0,0.18,0.35,26,32,0.12,Commonwealth Bank
+PETR4.SA,Brazil,BRA,exporter,oil_exposed,-1,1.0,0.08,0.15,34,35,0.08,Petrobras PN
+PETR3.SA,Brazil,BRA,exporter,oil_exposed,-1,1.0,0.08,0.15,34,35,0.08,Petrobras ON
+PRIO3.SA,Brazil,BRA,exporter,oil_exposed,-1,1.0,0.08,0.15,34,35,0.08,PetroRio
+RECV3.SA,Brazil,BRA,exporter,oil_exposed,-1,1.0,0.08,0.15,34,35,0.08,PetroReconcavo
+ABEV3.SA,Brazil,BRA,neutral,non_oil_exposed,1,0.0,0.08,0.15,34,35,0.08,Ambev
+ITUB4.SA,Brazil,BRA,neutral,non_oil_exposed,1,0.0,0.08,0.15,34,35,0.08,Itau Unibanco
+BBDC4.SA,Brazil,BRA,neutral,non_oil_exposed,1,0.0,0.08,0.15,34,35,0.08,Bradesco
+WEGE3.SA,Brazil,BRA,neutral,non_oil_exposed,1,0.0,0.08,0.15,34,35,0.08,WEG
+RADL3.SA,Brazil,BRA,neutral,non_oil_exposed,1,0.0,0.08,0.15,34,35,0.08,Raia Drogasil
+CNQ.TO,Canada,CAN,exporter,oil_exposed,-1,1.0,0.08,0.15,38,35,0.08,Canadian Natural Resources
+SU.TO,Canada,CAN,exporter,oil_exposed,-1,1.0,0.08,0.15,38,35,0.08,Suncor Energy
+IMO.TO,Canada,CAN,exporter,oil_exposed,-1,1.0,0.08,0.15,38,35,0.08,Imperial Oil
+CVE.TO,Canada,CAN,exporter,oil_exposed,-1,1.0,0.08,0.15,38,35,0.08,Cenovus Energy
+TOU.TO,Canada,CAN,exporter,oil_exposed,-1,1.0,0.08,0.15,38,35,0.08,Tourmaline Oil
+L.TO,Canada,CAN,neutral,non_oil_exposed,1,0.0,0.08,0.15,38,35,0.08,Loblaw
+DOL.TO,Canada,CAN,neutral,non_oil_exposed,1,0.0,0.08,0.15,38,35,0.08,Dollarama
+BCE.TO,Canada,CAN,neutral,non_oil_exposed,1,0.0,0.08,0.15,38,35,0.08,BCE
+RY.TO,Canada,CAN,neutral,non_oil_exposed,1,0.0,0.08,0.15,38,35,0.08,Royal Bank of Canada
+ATD.TO,Canada,CAN,neutral,non_oil_exposed,1,0.0,0.08,0.15,38,35,0.08,Couche-Tard
+LHA.DE,Germany,DEU,importer,oil_exposed,1,-0.5,0.45,0.704874265375658,28,28,0.25,Lufthansa
+BAS.DE,Germany,DEU,importer,oil_exposed,1,-0.5,0.45,0.704874265375658,28,28,0.25,BASF
+HEI.DE,Germany,DEU,importer,oil_exposed,1,-0.3,0.45,0.704874265375658,28,28,0.25,Heidelberg Materials
+VOW3.DE,Germany,DEU,importer,oil_exposed,1,-0.3,0.45,0.704874265375658,28,28,0.25,Volkswagen
+SAP.DE,Germany,DEU,neutral,non_oil_exposed,1,0.0,0.45,0.704874265375658,28,28,0.25,SAP
+DTE.DE,Germany,DEU,neutral,non_oil_exposed,1,0.0,0.45,0.704874265375658,28,28,0.25,Deutsche Telekom
+ALV.DE,Germany,DEU,neutral,non_oil_exposed,1,0.0,0.45,0.704874265375658,28,28,0.25,Allianz
+MRK.DE,Germany,DEU,neutral,non_oil_exposed,1,0.0,0.45,0.704874265375658,28,28,0.25,Merck KGaA
+SIE.DE,Germany,DEU,neutral,non_oil_exposed,1,0.0,0.45,0.704874265375658,28,28,0.25,Siemens
+RELIANCE.NS,India,IND,exporter,oil_exposed,-1,0.6,0.45,0.65,7,28,0.25,Reliance Industries
+ONGC.NS,India,IND,exporter,oil_exposed,-1,1.0,0.45,0.65,7,28,0.25,ONGC
+OIL.NS,India,IND,exporter,oil_exposed,-1,1.0,0.45,0.65,7,28,0.25,Oil India
+IOC.NS,India,IND,importer,oil_exposed,1,-0.5,0.45,0.65,7,28,0.25,Indian Oil
+BPCL.NS,India,IND,importer,oil_exposed,1,-0.5,0.45,0.65,7,28,0.25,Bharat Petroleum
+INFY.NS,India,IND,neutral,non_oil_exposed,1,0.0,0.45,0.65,7,28,0.25,Infosys
+TCS.NS,India,IND,neutral,non_oil_exposed,1,0.0,0.45,0.65,7,28,0.25,TCS
+HDFCBANK.NS,India,IND,neutral,non_oil_exposed,1,0.0,0.45,0.65,7,28,0.25,HDFC Bank
+HINDUNILVR.NS,India,IND,neutral,non_oil_exposed,1,0.0,0.45,0.65,7,28,0.25,Hindustan Unilever
+SUNPHARMA.NS,India,IND,neutral,non_oil_exposed,1,0.0,0.45,0.65,7,28,0.25,Sun Pharma
+1605.T,Japan,JPN,exporter,oil_exposed,-1,0.8,0.45,0.872798853157027,18,28,0.25,INPEX
+5020.T,Japan,JPN,importer,oil_exposed,1,-0.5,0.45,0.872798853157027,18,28,0.25,ENEOS Holdings
+5019.T,Japan,JPN,importer,oil_exposed,1,-0.5,0.45,0.872798853157027,18,28,0.25,Idemitsu Kosan
+5021.T,Japan,JPN,importer,oil_exposed,1,-0.4,0.45,0.872798853157027,18,28,0.25,Cosmo Energy
+9101.T,Japan,JPN,importer,oil_exposed,1,-0.4,0.45,0.872798853157027,18,28,0.25,Nippon Yusen
+7203.T,Japan,JPN,neutral,non_oil_exposed,1,0.0,0.45,0.872798853157027,18,28,0.25,Toyota
+6758.T,Japan,JPN,neutral,non_oil_exposed,1,0.0,0.45,0.872798853157027,18,28,0.25,Sony
+9432.T,Japan,JPN,neutral,non_oil_exposed,1,0.0,0.45,0.872798853157027,18,28,0.25,NTT
+9984.T,Japan,JPN,neutral,non_oil_exposed,1,0.0,0.45,0.872798853157027,18,28,0.25,SoftBank Group
+4502.T,Japan,JPN,neutral,non_oil_exposed,1,0.0,0.45,0.872798853157027,18,28,0.25,Takeda Pharmaceutical
+BN4.SI,Singapore,SGP,exporter,oil_exposed,-1,0.4,0.45,1.0,10,28,0.25,Keppel
+U96.SI,Singapore,SGP,exporter,oil_exposed,-1,0.5,0.45,1.0,10,28,0.25,Sembcorp Industries
+BS6.SI,Singapore,SGP,exporter,oil_exposed,-1,0.4,0.45,1.0,10,28,0.25,YZJ Shipbuilding
+A17U.SI,Singapore,SGP,neutral,oil_exposed,1,0.2,0.45,1.0,10,28,0.25,CapitaLand Ascendas
+D05.SI,Singapore,SGP,neutral,non_oil_exposed,1,0.0,0.45,1.0,10,28,0.25,DBS Bank
+O39.SI,Singapore,SGP,neutral,non_oil_exposed,1,0.0,0.45,1.0,10,28,0.25,OCBC Bank
+Z74.SI,Singapore,SGP,neutral,non_oil_exposed,1,0.0,0.45,1.0,10,28,0.25,Singtel
+F34.SI,Singapore,SGP,neutral,non_oil_exposed,1,0.0,0.45,1.0,10,28,0.25,Wilmar International
+010950.KS,South Korea,KOR,importer,oil_exposed,1,-0.5,0.45,0.846000911986392,17,28,0.25,S-Oil
+096770.KS,South Korea,KOR,importer,oil_exposed,1,-0.4,0.45,0.846000911986392,17,28,0.25,SK Innovation
+011170.KS,South Korea,KOR,importer,oil_exposed,1,-0.4,0.45,0.846000911986392,17,28,0.25,Lotte Chemical
+009830.KS,South Korea,KOR,importer,oil_exposed,1,-0.3,0.45,0.846000911986392,17,28,0.25,Hanwha Solutions
+078930.KS,South Korea,KOR,importer,oil_exposed,1,-0.3,0.45,0.846000911986392,17,28,0.25,GS Holdings
+005930.KS,South Korea,KOR,neutral,non_oil_exposed,1,0.0,0.45,0.846000911986392,17,28,0.25,Samsung Electronics
+000660.KS,South Korea,KOR,neutral,non_oil_exposed,1,0.0,0.45,0.846000911986392,17,28,0.25,SK Hynix
+068270.KS,South Korea,KOR,neutral,non_oil_exposed,1,0.0,0.45,0.846000911986392,17,28,0.25,Celltrion
+207940.KS,South Korea,KOR,neutral,non_oil_exposed,1,0.0,0.45,0.846000911986392,17,28,0.25,Samsung Biologics
+035420.KS,South Korea,KOR,neutral,non_oil_exposed,1,0.0,0.45,0.846000911986392,17,28,0.25,Naver
+1303.TW,Taiwan,TWN,importer,oil_exposed,1,-0.4,0.45,0.65,16,28,0.25,Nan Ya Plastics
+1301.TW,Taiwan,TWN,importer,oil_exposed,1,-0.4,0.45,0.65,16,28,0.25,Formosa Plastics
+6505.TW,Taiwan,TWN,importer,oil_exposed,1,-0.5,0.45,0.65,16,28,0.25,Formosa Petrochem
+1326.TW,Taiwan,TWN,importer,oil_exposed,1,-0.4,0.45,0.65,16,28,0.25,Formosa Chem & Fiber
+2603.TW,Taiwan,TWN,importer,oil_exposed,1,-0.4,0.45,0.65,16,28,0.25,Evergreen Marine
+2330.TW,Taiwan,TWN,neutral,non_oil_exposed,1,0.0,0.45,0.65,16,28,0.25,TSMC
+2317.TW,Taiwan,TWN,neutral,non_oil_exposed,1,0.0,0.45,0.65,16,28,0.25,Hon Hai
+2412.TW,Taiwan,TWN,neutral,non_oil_exposed,1,0.0,0.45,0.65,16,28,0.25,Chunghwa Telecom
+2882.TW,Taiwan,TWN,neutral,non_oil_exposed,1,0.0,0.45,0.65,16,28,0.25,Cathay Financial
+3045.TW,Taiwan,TWN,neutral,non_oil_exposed,1,0.0,0.45,0.65,16,28,0.25,Taiwan Mobile
+SHEL.L,United Kingdom,GBR,exporter,oil_exposed,-1,1.0,0.45,0.65,30,28,0.25,Shell
+BP.L,United Kingdom,GBR,exporter,oil_exposed,-1,1.0,0.45,0.65,30,28,0.25,BP
+HBR.L,United Kingdom,GBR,exporter,oil_exposed,-1,1.0,0.45,0.65,30,28,0.25,Harbour Energy
+ENOG.L,United Kingdom,GBR,exporter,oil_exposed,-1,1.0,0.45,0.65,30,28,0.25,Energean
+ITH.L,United Kingdom,GBR,exporter,oil_exposed,-1,1.0,0.45,0.65,30,28,0.25,Ithaca Energy
+GSK.L,United Kingdom,GBR,neutral,non_oil_exposed,1,0.0,0.45,0.65,30,28,0.25,GSK
+AZN.L,United Kingdom,GBR,neutral,non_oil_exposed,1,0.0,0.45,0.65,30,28,0.25,AstraZeneca
+ULVR.L,United Kingdom,GBR,neutral,non_oil_exposed,1,0.0,0.45,0.65,30,28,0.25,Unilever
+TSCO.L,United Kingdom,GBR,neutral,non_oil_exposed,1,0.0,0.45,0.65,30,28,0.25,Tesco
+VOD.L,United Kingdom,GBR,neutral,non_oil_exposed,1,0.0,0.45,0.65,30,28,0.25,Vodafone
